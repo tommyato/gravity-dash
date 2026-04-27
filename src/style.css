@@ -1,0 +1,92 @@
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+html,
+body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #0a0a1a;
+  font-family: system-ui, sans-serif;
+  touch-action: none;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+#pauseBtn {
+  position: fixed;
+  top: 12px;
+  right: 12px;
+  width: 44px;
+  height: 44px;
+  background: rgba(0, 255, 204, 0.1);
+  border: 1px solid rgba(0, 255, 204, 0.25);
+  border-radius: 8px;
+  color: #00ffcc;
+  font-size: 18px;
+  cursor: pointer;
+  display: none;
+  z-index: 10;
+  line-height: 44px;
+  text-align: center;
+  -webkit-tap-highlight-color: transparent;
+}
+#pauseBtn:active {
+  background: rgba(0, 255, 204, 0.25);
+}
+#adOfferBtn {
+  position: fixed;
+  top: 14%;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 11px 22px;
+  background: rgba(0, 255, 204, 0.12);
+  border: 1px solid rgba(0, 255, 204, 0.4);
+  border-radius: 8px;
+  color: #00ffcc;
+  font-size: 14px;
+  font-family: system-ui, sans-serif;
+  cursor: pointer;
+  display: none;
+  z-index: 10;
+  white-space: nowrap;
+  -webkit-tap-highlight-color: transparent;
+}
+#adOfferBtn:active {
+  background: rgba(0, 255, 204, 0.28);
+}
+#usernameInput {
+  position: fixed;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 20;
+  display: none;
+  width: 180px;
+  background: rgba(5, 5, 20, 0.92);
+  border: 1.5px solid #00ffcc;
+  color: #00ffcc;
+  font-family: system-ui, sans-serif;
+  font-size: 14px;
+  padding: 6px 12px;
+  border-radius: 6px;
+  outline: none;
+  text-align: center;
+  box-shadow: 0 0 10px rgba(0, 255, 204, 0.2);
+  -webkit-appearance: none;
+  -webkit-tap-highlight-color: transparent;
+}
+#usernameInput::placeholder {
+  color: rgba(0, 255, 204, 0.3);
+}
+#usernameInput:focus {
+  border-color: #00ffcc;
+  box-shadow: 0 0 18px rgba(0, 255, 204, 0.45);
+}
