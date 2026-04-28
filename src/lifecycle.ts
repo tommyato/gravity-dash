@@ -16,8 +16,7 @@ import {
   startDailyChallenge as _startDailyChallengeImpl,
 } from "./daily";
 import { fetchLeaderboard, submitScore } from "./leaderboard";
-import { initAudio, startAmbient, stopAmbient } from "./audio";
-import { playDeathSound } from "./audio";
+import { initAudio, startAmbient, stopAmbient, playDeathSound } from "./audio";
 import { setGameOverCallback } from "./gameplay";
 
 export function simulateLoad() {

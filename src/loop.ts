@@ -20,13 +20,10 @@ import {
   SPIKE_HITBOX_RADIUS, PHASE_BURST_DURATION,
 } from "./constants";
 import {
-  BIOMES, BIOME_OBSTACLE_CONFIG,
   getBiomeObstacleInterval, getBiomeLaserInterval, getBiomeWellInterval,
   mixBiomeConfigs, updateBiomeTheme,
 } from "./biomes";
 import {
-  ACHIEVEMENTS, ACHIEVEMENT_BY_ID,
-  isAchievementUnlocked, unlockAchievement,
   incrementAchievementCounter, getAchievementCounter,
 } from "./achievements";
 import {
