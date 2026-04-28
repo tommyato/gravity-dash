@@ -1,4 +1,26 @@
 import { S } from "./state";
+import {
+  hashStr, makeMulberry32, rng,
+  pointInRect, easeOutCubic, easeInCubic, clamp01,
+  parseRgbColor, rgbStringToRgba, lerpColor,
+} from "./utils";
+import {
+  GRAVITY, PLAYER_SIZE, GAP_MIN, GAP_MAX, OBSTACLE_WIDTH, BASE_SPEED,
+  FLIP_GRACE_MS, MAX_PARTICLES, POWER_UP_SIZE, POWER_UP_SPAWN_CHANCE,
+  SLOW_MO_DURATION, MAGNET_DURATION, BIOME_INTERVAL, BIOME_BLEND_DISTANCE,
+  SPIKE_HITBOX_RADIUS, PHASE_BURST_DURATION,
+} from "./constants";
+import {
+  BIOMES, BIOME_OBSTACLE_CONFIG,
+  getBiomeObstacleInterval, getBiomeLaserInterval, getBiomeWellInterval,
+  mixBiomeConfigs, updateBiomeTheme,
+} from "./biomes";
+import {
+  ACHIEVEMENTS, ACHIEVEMENT_BY_ID, ACHIEVEMENT_KEY_PREFIX, ACHIEVEMENT_COUNTER_PREFIX,
+  readStorageNumber, writeStorageNumber,
+  isAchievementUnlocked, unlockAchievement,
+  incrementAchievementCounter, getAchievementCounter,
+} from "./achievements";
 
 // --- CrazyGames SDK ---
 
@@ -121,33 +143,8 @@ function getDailyDateLabel() {
   return ['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'][d.getMonth()] + ' ' + d.getDate();
 }
 
-// FNV-1a 32-bit hash — deterministic seed from a date string
-function hashStr(str) {
-  let h = 0x811c9dc5 >>> 0;
-  for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
-  return h;
-}
-
-// mulberry32 LCG — fast, well-distributed, reproducible
-function makeMulberry32(seed) {
-  let s = seed >>> 0;
-  return function() {
-    s |= 0; s = s + 0x6D2B79F5 | 0;
-    let t = Math.imul(s ^ s >>> 15, 1 | s);
-    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
-    return ((t ^ t >>> 14) >>> 0) / 4294967296;
-  };
-}
-
-
 // --- Harness state (activated by ?_harness=1) ---
 
-
-// rng(): harness > daily > free  (priority order)
-function rng() {
-  if (S.harnessMode && S._harnessRng) return S._harnessRng();
-  return (S.dailyMode && S._seededRng) ? S._seededRng() : Math.random();
-}
 
 function getDailyLocalScore() {
   try { const v = localStorage.getItem(GD_DAILY_PREFIX + getDailyDateStr()); return v !== null ? parseInt(v, 10) : null; } catch { return null; }
@@ -626,241 +623,6 @@ function playAchievementChime() {
   }
 }
 
-// --- Constants ---
-const GRAVITY = 1200;
-const PLAYER_SIZE = 18;
-const GAP_MIN = 140;
-const GAP_MAX = 220;
-const OBSTACLE_WIDTH = 40;
-const BASE_SPEED = 200;
-const FLIP_GRACE_MS = 150;
-const MAX_PARTICLES = 200;
-const POWER_UP_SIZE = 16;
-const POWER_UP_SPAWN_CHANCE = 0.25;
-const SLOW_MO_DURATION = 5;
-const MAGNET_DURATION = 6;
-const BIOME_INTERVAL = 500;
-const BIOME_BLEND_DISTANCE = 50;
-const SPIKE_HITBOX_RADIUS = 20;
-const PHASE_BURST_DURATION = 3;
-const BIOMES = [
-  {
-    name: 'Deep Space',
-    bgGradient: [
-      { stop: 0, color: 'rgb(4, 8, 22)' },
-      { stop: 0.52, color: 'rgb(10, 16, 38)' },
-      { stop: 1, color: 'rgb(5, 7, 18)' },
-    ],
-    obstacleColor: 'rgb(0, 255, 204)',
-    accent: 'rgb(102, 247, 255)',
-    parallaxTint: 'rgb(0, 255, 204)',
-    ambientFreq: 55,
-  },
-  {
-    name: 'Lava Corridor',
-    bgGradient: [
-      { stop: 0, color: 'rgb(34, 6, 10)' },
-      { stop: 0.52, color: 'rgb(78, 18, 18)' },
-      { stop: 1, color: 'rgb(20, 4, 8)' },
-    ],
-    obstacleColor: 'rgb(255, 122, 48)',
-    accent: 'rgb(255, 88, 72)',
-    parallaxTint: 'rgb(255, 140, 54)',
-    ambientFreq: 63,
-  },
-  {
-    name: 'Electric Grid',
-    bgGradient: [
-      { stop: 0, color: 'rgb(22, 8, 44)' },
-      { stop: 0.52, color: 'rgb(34, 18, 82)' },
-      { stop: 1, color: 'rgb(12, 6, 28)' },
-    ],
-    obstacleColor: 'rgb(194, 118, 255)',
-    accent: 'rgb(104, 247, 255)',
-    parallaxTint: 'rgb(184, 132, 255)',
-    ambientFreq: 72,
-  },
-  {
-    name: 'Ice Drift',
-    bgGradient: [
-      { stop: 0, color: 'rgb(8, 22, 34)' },
-      { stop: 0.52, color: 'rgb(18, 44, 66)' },
-      { stop: 1, color: 'rgb(5, 16, 24)' },
-    ],
-    obstacleColor: 'rgb(184, 232, 255)',
-    accent: 'rgb(236, 250, 255)',
-    parallaxTint: 'rgb(160, 224, 255)',
-    ambientFreq: 58,
-  },
-  {
-    name: 'Neon City',
-    bgGradient: [
-      { stop: 0, color: 'rgb(30, 8, 38)' },
-      { stop: 0.52, color: 'rgb(64, 14, 70)' },
-      { stop: 1, color: 'rgb(12, 6, 20)' },
-    ],
-    obstacleColor: 'rgb(255, 82, 214)',
-    accent: 'rgb(102, 247, 255)',
-    parallaxTint: 'rgb(255, 96, 205)',
-    ambientFreq: 78,
-  },
-];
-
-const BIOME_OBSTACLE_CONFIG = [
-  { spikeChance: 0.05 },   // 0: Deep Space — sparse, wells signature
-  { spikeChance: 0.28 },   // 1: Lava — dense bursts, spikes common
-  { spikeChance: 0.10 },   // 2: Electric Grid — gap-wall heavy
-  { spikeChance: 0.18 },   // 3: Ice Drift — laser dominant
-  { spikeChance: 0.32 },   // 4: Neon City — chaos
-];
-
-function getBiomeObstacleInterval() {
-  const base = Math.max(0.8, 2.2 - Math.log2(1 + S.speed * 0.005));
-  switch (S.currentBiomeIndex) {
-    case 0: return base * 1.45;  // Deep Space: sparse
-    case 1: return base * 0.72;  // Lava: dense bursts
-    case 2: return base * 0.88;  // Electric Grid: slightly dense
-    case 3: return base * 1.05;  // Ice Drift: normal, lasers dominate
-    case 4: return base * 0.62;  // Neon City: chaos
-    default: return base;
-  }
-}
-
-function getBiomeLaserInterval() {
-  switch (S.currentBiomeIndex) {
-    case 0: return 9 + rng() * 4;     // Deep Space: very rare
-    case 1: return 5 + rng() * 2.5;   // Lava: occasional
-    case 2: return 3 + rng() * 2;     // Electric Grid: normal
-    case 3: return 1.5 + rng() * 0.8; // Ice Drift: frequent
-    case 4: return 1.1 + rng() * 0.7; // Neon City: very frequent
-    default: return 3 + rng() * 2;
-  }
-}
-
-function getBiomeWellInterval() {
-  switch (S.currentBiomeIndex) {
-    case 0: return 2 + rng() * 1.5;  // Deep Space: frequent (signature)
-    case 1: return 9 + rng() * 4;    // Lava: very rare
-    case 2: return 7 + rng() * 3;    // Electric Grid: rare
-    case 3: return 10 + rng() * 4;   // Ice Drift: very rare
-    case 4: return 3 + rng() * 2;    // Neon City: occasional
-    default: return 4 + rng() * 3;
-  }
-}
-
-const ACHIEVEMENTS = [
-  {
-    id: 'FIRST_FLIGHT',
-    name: 'First Flight',
-    desc: 'Survive 30 seconds in one run.',
-  },
-  {
-    id: 'SPEED_DEMON',
-    name: 'Speed Demon',
-    desc: 'Hit 3.0\u00d7 speed in a single run.',
-  },
-  {
-    id: 'ORB_HOARDER',
-    name: 'Orb Hoarder',
-    desc: 'Collect 50 score orbs.',
-    counter: 'orbs',
-  },
-  {
-    id: 'UNTOUCHABLE',
-    name: 'Untouchable',
-    desc: 'Reach score 1000 with no absorbs.',
-  },
-  {
-    id: 'WELL_RUNNER',
-    name: 'Well Runner',
-    desc: 'Pass through 10 gravity wells.',
-    counter: 'wells',
-  },
-  {
-    id: 'SHIELD_BREAKER',
-    name: 'Shield Breaker',
-    desc: 'Absorb 5 collisions with a shield.',
-    counter: 'shieldhits',
-  },
-  {
-    id: 'CENTURION',
-    name: 'Centurion',
-    desc: 'Reach 500 score under 20 flips.',
-  },
-  {
-    id: 'BIOME_TRAVELER',
-    name: 'Biome Traveler',
-    desc: 'See all 5 biomes in one run.',
-  },
-];
-
-const ACHIEVEMENT_BY_ID = new Map(ACHIEVEMENTS.map((ach) => [ach.id, ach]));
-const ACHIEVEMENT_KEY_PREFIX = 'gd-ach-';
-const ACHIEVEMENT_COUNTER_PREFIX = 'gd-ach-counter-';
-
-function readStorageNumber(key) {
-  try {
-    const raw = localStorage.getItem(key);
-    const num = raw === null ? 0 : Number(raw);
-    return Number.isFinite(num) ? num : 0;
-  } catch {
-    return 0;
-  }
-}
-
-function writeStorageNumber(key, value) {
-  try {
-    localStorage.setItem(key, String(Math.max(0, Math.floor(value))));
-  } catch {}
-}
-
-function isAchievementUnlocked(id) {
-  try {
-    return localStorage.getItem(ACHIEVEMENT_KEY_PREFIX + id) === '1';
-  } catch {
-    return false;
-  }
-}
-
-function unlockAchievement(id) {
-  if (isAchievementUnlocked(id)) return false;
-  try {
-    localStorage.setItem(ACHIEVEMENT_KEY_PREFIX + id, '1');
-  } catch {
-    return false;
-  }
-  const def = ACHIEVEMENT_BY_ID.get(id);
-  if (def) {
-    S.achievementToastQueue.push({ id, name: def.name, phase: 'enter', timer: 0 });
-  }
-  return true;
-}
-
-function incrementAchievementCounter(name, amount = 1) {
-  const key = ACHIEVEMENT_COUNTER_PREFIX + name;
-  const next = readStorageNumber(key) + amount;
-  writeStorageNumber(key, next);
-  return next;
-}
-
-function getAchievementCounter(name) {
-  return readStorageNumber(ACHIEVEMENT_COUNTER_PREFIX + name);
-}
-
-function pointInRect(x, y, rect) {
-  return !!rect && x >= rect.x && x <= rect.x + rect.w && y >= rect.y && y <= rect.y + rect.h;
-}
-
-function easeOutCubic(t) {
-  const x = clamp01(t);
-  return 1 - Math.pow(1 - x, 3);
-}
-
-function easeInCubic(t) {
-  const x = clamp01(t);
-  return x * x * x;
-}
-
 function drawNeonButton(x, y, w, h, label, active) {
   ctx.save();
   ctx.shadowColor = active ? '#00ffcc' : 'rgba(0,255,204,0.18)';
@@ -1144,60 +906,6 @@ function advanceAchievementToast(dt) {
   }
 }
 
-function clamp01(value) {
-  return Math.max(0, Math.min(1, value));
-}
-
-function parseRgbColor(color) {
-  if (typeof color !== 'string') return [0, 0, 0];
-  const hex = color.trim();
-  if (hex.startsWith('#')) {
-    const normalized = hex.length === 4
-      ? `#${hex[1]}${hex[1]}${hex[2]}${hex[2]}${hex[3]}${hex[3]}`
-      : hex;
-    const num = Number.parseInt(normalized.slice(1), 16);
-    if (Number.isNaN(num)) return [0, 0, 0];
-    return [(num >> 16) & 255, (num >> 8) & 255, num & 255];
-  }
-  const match = hex.match(/rgba?\(\s*(\d+)[^\d]+(\d+)[^\d]+(\d+)/i);
-  if (!match) return [0, 0, 0];
-  return [
-    Number.parseInt(match[1], 10),
-    Number.parseInt(match[2], 10),
-    Number.parseInt(match[3], 10),
-  ];
-}
-
-function rgbStringToRgba(rgb, alpha) {
-  const [r, g, b] = parseRgbColor(rgb);
-  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
-}
-
-function lerpColor(rgbA, rgbB, t) {
-  const a = parseRgbColor(rgbA);
-  const b = parseRgbColor(rgbB);
-  const mix = clamp01(t);
-  const r = Math.round(a[0] + (b[0] - a[0]) * mix);
-  const g = Math.round(a[1] + (b[1] - a[1]) * mix);
-  const bl = Math.round(a[2] + (b[2] - a[2]) * mix);
-  return `rgb(${r}, ${g}, ${bl})`;
-}
-
-function mixBiomeConfigs(left, right, t) {
-  const mix = clamp01(t);
-  return {
-    name: `${left.name} to ${right.name}`,
-    bgGradient: left.bgGradient.map((stop, i) => ({
-      stop: stop.stop,
-      color: lerpColor(stop.color, right.bgGradient[i].color, mix),
-    })),
-    obstacleColor: lerpColor(left.obstacleColor, right.obstacleColor, mix),
-    accent: lerpColor(left.accent, right.accent, mix),
-    parallaxTint: lerpColor(left.parallaxTint, right.parallaxTint, mix),
-    ambientFreq: left.ambientFreq + (right.ambientFreq - left.ambientFreq) * mix,
-  };
-}
-
 // --- Star Field ---
 
 function initStars() {
@@ -1260,40 +968,6 @@ const _menuNavPrev = { up: false, down: false, left: false, right: false, confir
 
 // Loading
 
-
-function updateBiomeTheme() {
-  const biomeCount = BIOMES.length;
-  const band = Math.max(0, Math.floor(S.distance / BIOME_INTERVAL));
-  const bandOffset = S.distance - band * BIOME_INTERVAL;
-
-  if (band !== S.biomeBand) {
-    S.biomeBand = band;
-  }
-
-  if (band === 0) {
-    S.currentBiomeIndex = 0;
-    S.nextBiomeIndex = 1 % biomeCount;
-    S.biomeBlend = 1;
-    return BIOMES[S.currentBiomeIndex];
-  }
-
-  const incoming = band % biomeCount;
-  const outgoing = (incoming - 1 + biomeCount) % biomeCount;
-  if (bandOffset < BIOME_BLEND_DISTANCE) {
-    S.currentBiomeIndex = outgoing;
-    S.nextBiomeIndex = incoming;
-    S.biomeBlend = bandOffset / BIOME_BLEND_DISTANCE;
-  } else {
-    S.currentBiomeIndex = incoming;
-    S.nextBiomeIndex = (incoming + 1) % biomeCount;
-    S.biomeBlend = 1;
-  }
-
-  if (S.biomeBlend >= 1) {
-    return BIOMES[S.currentBiomeIndex];
-  }
-  return mixBiomeConfigs(BIOMES[S.currentBiomeIndex], BIOMES[S.nextBiomeIndex], S.biomeBlend);
-}
 
 const __debugModule = (() => {
   const params = new URLSearchParams(window.location.search);
