@@ -10,7 +10,7 @@ import { S } from "./state";
 import { canvas, pauseBtn, adOfferBtn } from "./dom";
 import { BASE_SPEED, POWER_UP_SIZE } from "./constants";
 import { fetchLeaderboard } from "./leaderboard";
-import { resetGameState, beginRunState, gameOver } from "./lifecycle";
+import { resetGameState, beginRunState, finalizeGameOver } from "./lifecycle";
 import { checkAchievementProgress } from "./gameplay";
 
 export function initDebug() {
@@ -147,7 +147,6 @@ export function initDebug() {
     S.score = data.score ?? 6480;
     S.displayScore = S.score;
     S.distance = data.distance ?? 9500;
-    S.state = 'gameover';
     S.paused = false;
     S.playerX = data.playerX ?? canvas.width * 0.42;
     S.playerY = data.playerY ?? canvas.height * 0.62;
@@ -156,8 +155,7 @@ export function initDebug() {
     S.shieldActive = false;
     S.flashAlpha = 0.15;
     pauseBtn.style.display = 'none';
-    adOfferBtn.style.display = 'block';
-    gameOver();
+    finalizeGameOver();
   });
 
   debug.init();
