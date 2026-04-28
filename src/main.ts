@@ -1,9 +1,11 @@
+import { S } from "./state";
+
 // --- CrazyGames SDK ---
-let cgSdk = null;
+
 async function initCrazySdk() {
   try {
     if (typeof CrazyGames !== 'undefined') {
-      cgSdk = await CrazyGames.CrazySDK.getInstance();
+      S.cgSdk = await CrazyGames.CrazySDK.getInstance();
     }
   } catch (e) {
     console.debug('CrazyGames SDK not available:', e);
@@ -12,9 +14,9 @@ async function initCrazySdk() {
 initCrazySdk();
 
 async function showRewardedAd() {
-  if (!cgSdk) return false;
+  if (!S.cgSdk) return false;
   try {
-    await cgSdk.ad.requestAd('rewarded');
+    await S.cgSdk.ad.requestAd('rewarded');
     return true;
   } catch (e) {
     return false;
@@ -39,7 +41,7 @@ adOfferBtn.addEventListener('click', async (e) => {
   const rewarded = await showRewardedAd();
   startGame();
   if (rewarded) {
-    shieldActive = true;
+    S.shieldActive = true;
   }
 });
 
@@ -74,34 +76,34 @@ function setLocalUsername(name) {
 }
 
 // leaderboardData: null=loading, 'offline'=failed, Array=entries
-let leaderboardData = null;
+
 
 async function fetchLeaderboard() {
-  leaderboardData = null;
+  S.leaderboardData = null;
   try {
     const resp = await fetch(GD_LEADERBOARD_URL + '?limit=10', {
       signal: AbortSignal.timeout(5000),
     });
-    if (!resp.ok) { leaderboardData = 'offline'; return; }
+    if (!resp.ok) { S.leaderboardData = 'offline'; return; }
     const json = await resp.json();
-    if (!Array.isArray(json)) { leaderboardData = 'offline'; return; }
-    leaderboardData = json.map((raw, i) => ({
+    if (!Array.isArray(json)) { S.leaderboardData = 'offline'; return; }
+    S.leaderboardData = json.map((raw, i) => ({
       rank: i + 1,
       username: (typeof raw.username === 'string' && raw.username.trim()) || 'Player',
       score: typeof raw.score === 'number' ? Math.max(0, Math.floor(raw.score)) : 0,
     }));
   } catch {
-    leaderboardData = 'offline';
+    S.leaderboardData = 'offline';
   }
 }
 
-function submitScore(username, score) {
-  if (!username || !username.trim() || score <= 0) return;
+function submitScore(username, scoreVal) {
+  if (!username || !username.trim() || scoreVal <= 0) return;
   fetch(GD_LEADERBOARD_URL, {
     method: 'POST',
     mode: 'cors',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username: username.trim(), score }),
+    body: JSON.stringify({ username: username.trim(), scoreVal }),
     signal: AbortSignal.timeout(5000),
   }).catch(() => {});
 }
@@ -137,21 +139,14 @@ function makeMulberry32(seed) {
   };
 }
 
-let dailyMode = false;
-let dailySeed = 0;
-let _seededRng = null;
-let dailyDateStr = '';
-let dailyDateLabel = '';
 
 // --- Harness state (activated by ?_harness=1) ---
-let harnessMode = false;
-let _harnessRng = null;
-let _harnessTickCount = 0;
+
 
 // rng(): harness > daily > free  (priority order)
 function rng() {
-  if (harnessMode && _harnessRng) return _harnessRng();
-  return (dailyMode && _seededRng) ? _seededRng() : Math.random();
+  if (S.harnessMode && S._harnessRng) return S._harnessRng();
+  return (S.dailyMode && S._seededRng) ? S._seededRng() : Math.random();
 }
 
 function getDailyLocalScore() {
@@ -171,29 +166,28 @@ function cleanOldDailyScores() {
   } catch {}
 }
 
-let dailyLeaderboardData = null;
 
 async function fetchDailyLeaderboard() {
-  dailyLeaderboardData = null;
+  S.dailyLeaderboardData = null;
   try {
     const resp = await fetch(`https://api.tommyato.com/games/gravity-dash/leaderboards/daily-${getDailyDateStr()}?limit=10`, { signal: AbortSignal.timeout(5000) });
-    if (!resp.ok) { dailyLeaderboardData = 'offline'; return; }
+    if (!resp.ok) { S.dailyLeaderboardData = 'offline'; return; }
     const json = await resp.json();
-    if (!Array.isArray(json)) { dailyLeaderboardData = 'offline'; return; }
-    dailyLeaderboardData = json.map((raw, i) => ({
+    if (!Array.isArray(json)) { S.dailyLeaderboardData = 'offline'; return; }
+    S.dailyLeaderboardData = json.map((raw, i) => ({
       rank: i + 1,
       username: (typeof raw.username === 'string' && raw.username.trim()) || 'Player',
       score: typeof raw.score === 'number' ? Math.max(0, Math.floor(raw.score)) : 0,
     }));
-  } catch { dailyLeaderboardData = 'offline'; }
+  } catch { S.dailyLeaderboardData = 'offline'; }
 }
 
-function submitDailyScore(username, score) {
-  if (!username || !username.trim() || score <= 0) return;
+function submitDailyScore(username, scoreVal) {
+  if (!username || !username.trim() || scoreVal <= 0) return;
   fetch(`https://api.tommyato.com/games/gravity-dash/leaderboards/daily-${getDailyDateStr()}`, {
     method: 'POST', mode: 'cors',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username: username.trim(), score }),
+    body: JSON.stringify({ username: username.trim(), scoreVal }),
     signal: AbortSignal.timeout(5000),
   }).catch(() => {});
 }
@@ -215,12 +209,12 @@ function drawDailyButton(x, y, w, h, label) {
 }
 
 function drawDailyLeaderboardPanel(cx, panelY, maxRows) {
-  const entries = Array.isArray(dailyLeaderboardData) ? dailyLeaderboardData.slice(0, maxRows) : [];
+  const entries = Array.isArray(S.dailyLeaderboardData) ? S.dailyLeaderboardData.slice(0, maxRows) : [];
   const rowH = 20, headerH = 26, padV = 8, panelW = 260;
   const panelX = cx - panelW / 2;
   let displayRows = entries.length, statusText = null;
-  if (dailyLeaderboardData === null) { displayRows = 0; statusText = 'Loading\u2026'; }
-  else if (dailyLeaderboardData === 'offline') { displayRows = 0; statusText = 'Leaderboard offline'; }
+  if (S.dailyLeaderboardData === null) { displayRows = 0; statusText = 'Loading\u2026'; }
+  else if (S.dailyLeaderboardData === 'offline') { displayRows = 0; statusText = 'Leaderboard offline'; }
   else if (!entries.length) { displayRows = 0; statusText = 'No scores yet \u2014 be first!'; }
   const panelH = headerH + padV * 2 + maxRows * rowH;
   const localName = getLocalUsername();
@@ -264,11 +258,11 @@ function drawDailyLeaderboardPanel(cx, panelY, maxRows) {
 }
 
 function startDailyChallenge() {
-  dailyMode = true;
-  dailyDateStr = getDailyDateStr();
-  dailyDateLabel = getDailyDateLabel();
-  dailySeed = hashStr(dailyDateStr);
-  _seededRng = makeMulberry32(dailySeed);
+  S.dailyMode = true;
+  S.dailyDateStr = getDailyDateStr();
+  S.dailyDateLabel = getDailyDateLabel();
+  S.dailySeed = hashStr(S.dailyDateStr);
+  S._seededRng = makeMulberry32(S.dailySeed);
   startGame();
 }
 
@@ -281,7 +275,7 @@ usernameInput.addEventListener('keydown', (e) => { e.stopPropagation(); });
 usernameInput.addEventListener('touchstart', (e) => { e.stopPropagation(); }, { passive: true });
 
 function drawLeaderboardPanel(cx, panelY, maxRows) {
-  const entries = Array.isArray(leaderboardData) ? leaderboardData.slice(0, maxRows) : [];
+  const entries = Array.isArray(S.leaderboardData) ? S.leaderboardData.slice(0, maxRows) : [];
   const rowH = 20;
   const headerH = 26;
   const padV = 8;
@@ -290,8 +284,8 @@ function drawLeaderboardPanel(cx, panelY, maxRows) {
 
   let displayRows = entries.length;
   let statusText = null;
-  if (leaderboardData === null) { displayRows = 0; statusText = 'Loading leaderboard\u2026'; }
-  else if (leaderboardData === 'offline') { displayRows = 0; statusText = 'Leaderboard offline'; }
+  if (S.leaderboardData === null) { displayRows = 0; statusText = 'Loading leaderboard\u2026'; }
+  else if (S.leaderboardData === 'offline') { displayRows = 0; statusText = 'Leaderboard offline'; }
   else if (entries.length === 0) { displayRows = 0; statusText = 'No scores yet'; }
 
   const panelH = headerH + padV * 2 + maxRows * rowH;
@@ -379,139 +373,136 @@ window.addEventListener('resize', resize);
 
 // --- Audio Engine (Web Audio API, fully procedural) ---
 const AudioCtx = window.AudioContext || window.webkitAudioContext;
-let audioCtx = null;
-let masterGain = null;
-let ambientOsc1 = null, ambientOsc2 = null, ambientGain = null;
-let lastAmbientFreq = null;
+
 
 function initAudio() {
-  if (audioCtx) return;
-  audioCtx = new AudioCtx();
-  masterGain = audioCtx.createGain();
-  masterGain.gain.value = 0.5;
-  masterGain.connect(audioCtx.destination);
+  if (S.audioCtx) return;
+  S.audioCtx = new AudioCtx();
+  S.masterGain = S.audioCtx.createGain();
+  S.masterGain.gain.value = 0.5;
+  S.masterGain.connect(S.audioCtx.destination);
 }
 
 function startAmbient() {
-  const ambientTheme = BIOMES[currentBiomeIndex] || BIOMES[0];
-  if (!audioCtx) return;
-  if (ambientOsc1 && ambientOsc2 && ambientGain) {
+  const ambientTheme = BIOMES[S.currentBiomeIndex] || BIOMES[0];
+  if (!S.audioCtx) return;
+  if (S.ambientOsc1 && S.ambientOsc2 && S.ambientGain) {
     updateAmbientForBiome(ambientTheme);
-    ambientGain.gain.setTargetAtTime(0.08, audioCtx.currentTime, 1.5);
+    S.ambientGain.gain.setTargetAtTime(0.08, S.audioCtx.currentTime, 1.5);
     return;
   }
-  ambientGain = audioCtx.createGain();
-  ambientGain.gain.value = 0;
-  ambientGain.connect(masterGain);
+  S.ambientGain = S.audioCtx.createGain();
+  S.ambientGain.gain.value = 0;
+  S.ambientGain.connect(S.masterGain);
 
-  ambientOsc1 = audioCtx.createOscillator();
-  ambientOsc1.type = 'sine';
-  ambientOsc1.frequency.value = ambientTheme.ambientFreq;
-  const f1 = audioCtx.createBiquadFilter();
+  S.ambientOsc1 = S.audioCtx.createOscillator();
+  S.ambientOsc1.type = 'sine';
+  S.ambientOsc1.frequency.value = ambientTheme.ambientFreq;
+  const f1 = S.audioCtx.createBiquadFilter();
   f1.type = 'lowpass';
   f1.frequency.value = 120;
-  ambientOsc1.connect(f1);
-  f1.connect(ambientGain);
-  ambientOsc1.start();
+  S.ambientOsc1.connect(f1);
+  f1.connect(S.ambientGain);
+  S.ambientOsc1.start();
 
-  ambientOsc2 = audioCtx.createOscillator();
-  ambientOsc2.type = 'sine';
-  ambientOsc2.frequency.value = ambientTheme.ambientFreq * 1.4975;
-  const f2 = audioCtx.createBiquadFilter();
+  S.ambientOsc2 = S.audioCtx.createOscillator();
+  S.ambientOsc2.type = 'sine';
+  S.ambientOsc2.frequency.value = ambientTheme.ambientFreq * 1.4975;
+  const f2 = S.audioCtx.createBiquadFilter();
   f2.type = 'lowpass';
   f2.frequency.value = 150;
-  ambientOsc2.connect(f2);
-  f2.connect(ambientGain);
-  ambientOsc2.start();
+  S.ambientOsc2.connect(f2);
+  f2.connect(S.ambientGain);
+  S.ambientOsc2.start();
 
-  lastAmbientFreq = ambientTheme.ambientFreq;
-  ambientGain.gain.setTargetAtTime(0.08, audioCtx.currentTime, 1.5);
+  S.lastAmbientFreq = ambientTheme.ambientFreq;
+  S.ambientGain.gain.setTargetAtTime(0.08, S.audioCtx.currentTime, 1.5);
 }
 
 function updateAmbientForBiome(theme) {
-  if (!audioCtx || !ambientOsc1 || !ambientOsc2) return;
-  if (lastAmbientFreq !== null && Math.abs(lastAmbientFreq - theme.ambientFreq) < 0.25) return;
-  ambientOsc1.frequency.setTargetAtTime(theme.ambientFreq, audioCtx.currentTime, 0.4);
-  ambientOsc2.frequency.setTargetAtTime(theme.ambientFreq * 1.4975, audioCtx.currentTime, 0.4);
-  lastAmbientFreq = theme.ambientFreq;
+  if (!S.audioCtx || !S.ambientOsc1 || !S.ambientOsc2) return;
+  if (S.lastAmbientFreq !== null && Math.abs(S.lastAmbientFreq - theme.ambientFreq) < 0.25) return;
+  S.ambientOsc1.frequency.setTargetAtTime(theme.ambientFreq, S.audioCtx.currentTime, 0.4);
+  S.ambientOsc2.frequency.setTargetAtTime(theme.ambientFreq * 1.4975, S.audioCtx.currentTime, 0.4);
+  S.lastAmbientFreq = theme.ambientFreq;
 }
 
 function stopAmbient() {
-  if (ambientGain) {
-    ambientGain.gain.setTargetAtTime(0, audioCtx.currentTime, 0.3);
+  if (S.ambientGain) {
+    S.ambientGain.gain.setTargetAtTime(0, S.audioCtx.currentTime, 0.3);
   }
 }
 
 function playFlipSound() {
-  if (!audioCtx) return;
-  const osc = audioCtx.createOscillator();
-  const g = audioCtx.createGain();
+  if (!S.audioCtx) return;
+  const osc = S.audioCtx.createOscillator();
+  const g = S.audioCtx.createGain();
   osc.type = 'sine';
-  const base = gravityDir > 0 ? 600 : 800;
-  osc.frequency.setValueAtTime(base, audioCtx.currentTime);
-  osc.frequency.exponentialRampToValueAtTime(base * 1.5, audioCtx.currentTime + 0.08);
-  osc.frequency.exponentialRampToValueAtTime(base * 0.8, audioCtx.currentTime + 0.15);
-  g.gain.setValueAtTime(0.15, audioCtx.currentTime);
-  g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.15);
+  const base = S.gravityDir > 0 ? 600 : 800;
+  osc.frequency.setValueAtTime(base, S.audioCtx.currentTime);
+  osc.frequency.exponentialRampToValueAtTime(base * 1.5, S.audioCtx.currentTime + 0.08);
+  osc.frequency.exponentialRampToValueAtTime(base * 0.8, S.audioCtx.currentTime + 0.15);
+  g.gain.setValueAtTime(0.15, S.audioCtx.currentTime);
+  g.gain.exponentialRampToValueAtTime(0.001, S.audioCtx.currentTime + 0.15);
   osc.connect(g);
-  g.connect(masterGain);
+  g.connect(S.masterGain);
   osc.start();
-  osc.stop(audioCtx.currentTime + 0.16);
+  osc.stop(S.audioCtx.currentTime + 0.16);
 }
 
 function playScoreSound() {
-  if (!audioCtx) return;
-  const osc = audioCtx.createOscillator();
-  const g = audioCtx.createGain();
+  if (!S.audioCtx) return;
+  const osc = S.audioCtx.createOscillator();
+  const g = S.audioCtx.createGain();
   osc.type = 'triangle';
-  osc.frequency.setValueAtTime(880, audioCtx.currentTime);
-  osc.frequency.exponentialRampToValueAtTime(1100, audioCtx.currentTime + 0.1);
-  g.gain.setValueAtTime(0.12, audioCtx.currentTime);
-  g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.2);
+  osc.frequency.setValueAtTime(880, S.audioCtx.currentTime);
+  osc.frequency.exponentialRampToValueAtTime(1100, S.audioCtx.currentTime + 0.1);
+  g.gain.setValueAtTime(0.12, S.audioCtx.currentTime);
+  g.gain.exponentialRampToValueAtTime(0.001, S.audioCtx.currentTime + 0.2);
   osc.connect(g);
-  g.connect(masterGain);
+  g.connect(S.masterGain);
   osc.start();
-  osc.stop(audioCtx.currentTime + 0.21);
+  osc.stop(S.audioCtx.currentTime + 0.21);
 }
 
 function playDeathSound() {
-  if (!audioCtx) return;
-  const osc = audioCtx.createOscillator();
-  const g = audioCtx.createGain();
+  if (!S.audioCtx) return;
+  const osc = S.audioCtx.createOscillator();
+  const g = S.audioCtx.createGain();
   osc.type = 'sawtooth';
-  const filt = audioCtx.createBiquadFilter();
+  const filt = S.audioCtx.createBiquadFilter();
   filt.type = 'lowpass';
-  filt.frequency.setValueAtTime(2000, audioCtx.currentTime);
-  filt.frequency.exponentialRampToValueAtTime(80, audioCtx.currentTime + 0.6);
-  osc.frequency.setValueAtTime(200, audioCtx.currentTime);
-  osc.frequency.exponentialRampToValueAtTime(50, audioCtx.currentTime + 0.5);
-  g.gain.setValueAtTime(0.2, audioCtx.currentTime);
-  g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.6);
+  filt.frequency.setValueAtTime(2000, S.audioCtx.currentTime);
+  filt.frequency.exponentialRampToValueAtTime(80, S.audioCtx.currentTime + 0.6);
+  osc.frequency.setValueAtTime(200, S.audioCtx.currentTime);
+  osc.frequency.exponentialRampToValueAtTime(50, S.audioCtx.currentTime + 0.5);
+  g.gain.setValueAtTime(0.2, S.audioCtx.currentTime);
+  g.gain.exponentialRampToValueAtTime(0.001, S.audioCtx.currentTime + 0.6);
   osc.connect(filt);
   filt.connect(g);
-  g.connect(masterGain);
+  g.connect(S.masterGain);
   osc.start();
-  osc.stop(audioCtx.currentTime + 0.65);
+  osc.stop(S.audioCtx.currentTime + 0.65);
 
   // Low thud
-  const osc2 = audioCtx.createOscillator();
-  const g2 = audioCtx.createGain();
+  const osc2 = S.audioCtx.createOscillator();
+  const g2 = S.audioCtx.createGain();
   osc2.type = 'sine';
-  osc2.frequency.setValueAtTime(80, audioCtx.currentTime);
-  osc2.frequency.exponentialRampToValueAtTime(30, audioCtx.currentTime + 0.3);
-  g2.gain.setValueAtTime(0.25, audioCtx.currentTime);
-  g2.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.35);
+  osc2.frequency.setValueAtTime(80, S.audioCtx.currentTime);
+  osc2.frequency.exponentialRampToValueAtTime(30, S.audioCtx.currentTime + 0.3);
+  g2.gain.setValueAtTime(0.25, S.audioCtx.currentTime);
+  g2.gain.exponentialRampToValueAtTime(0.001, S.audioCtx.currentTime + 0.35);
   osc2.connect(g2);
-  g2.connect(masterGain);
+  g2.connect(S.masterGain);
   osc2.start();
-  osc2.stop(audioCtx.currentTime + 0.36);
+  osc2.stop(S.audioCtx.currentTime + 0.36);
 }
 
 function playShieldPickupSound() {
-  if (!audioCtx) return;
-  const now = audioCtx.currentTime;
-  const osc = audioCtx.createOscillator();
-  const g = audioCtx.createGain();
+  if (!S.audioCtx) return;
+  const now = S.audioCtx.currentTime;
+  const osc = S.audioCtx.createOscillator();
+  const g = S.audioCtx.createGain();
   osc.type = 'triangle';
   osc.frequency.setValueAtTime(540, now);
   osc.frequency.exponentialRampToValueAtTime(880, now + 0.12);
@@ -519,41 +510,41 @@ function playShieldPickupSound() {
   g.gain.linearRampToValueAtTime(0.18, now + 0.02);
   g.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
   osc.connect(g);
-  g.connect(masterGain);
+  g.connect(S.masterGain);
   osc.start(now);
   osc.stop(now + 0.25);
 }
 
 function playShieldBreakSound() {
-  if (!audioCtx) return;
-  const now = audioCtx.currentTime;
-  const noise = audioCtx.createBufferSource();
-  const buffer = audioCtx.createBuffer(1, audioCtx.sampleRate * 0.18, audioCtx.sampleRate);
+  if (!S.audioCtx) return;
+  const now = S.audioCtx.currentTime;
+  const noise = S.audioCtx.createBufferSource();
+  const buffer = S.audioCtx.createBuffer(1, S.audioCtx.sampleRate * 0.18, S.audioCtx.sampleRate);
   const channel = buffer.getChannelData(0);
   for (let i = 0; i < channel.length; i++) {
     channel[i] = (Math.random() * 2 - 1) * (1 - i / channel.length);
   }
-  const filter = audioCtx.createBiquadFilter();
+  const filter = S.audioCtx.createBiquadFilter();
   filter.type = 'bandpass';
   filter.frequency.setValueAtTime(1200, now);
-  const g = audioCtx.createGain();
+  const g = S.audioCtx.createGain();
   g.gain.setValueAtTime(0.2, now);
   g.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
   noise.buffer = buffer;
   noise.connect(filter);
   filter.connect(g);
-  g.connect(masterGain);
+  g.connect(S.masterGain);
   noise.start(now);
   noise.stop(now + 0.19);
 }
 
 function playSlowMoSound() {
-  if (!audioCtx) return;
-  const now = audioCtx.currentTime;
-  const osc = audioCtx.createOscillator();
-  const lfo = audioCtx.createOscillator();
-  const lfoGain = audioCtx.createGain();
-  const g = audioCtx.createGain();
+  if (!S.audioCtx) return;
+  const now = S.audioCtx.currentTime;
+  const osc = S.audioCtx.createOscillator();
+  const lfo = S.audioCtx.createOscillator();
+  const lfoGain = S.audioCtx.createGain();
+  const g = S.audioCtx.createGain();
   osc.type = 'sawtooth';
   osc.frequency.setValueAtTime(660, now);
   osc.frequency.exponentialRampToValueAtTime(220, now + 0.35);
@@ -566,7 +557,7 @@ function playSlowMoSound() {
   g.gain.linearRampToValueAtTime(0.14, now + 0.03);
   g.gain.exponentialRampToValueAtTime(0.001, now + 0.4);
   osc.connect(g);
-  g.connect(masterGain);
+  g.connect(S.masterGain);
   osc.start(now);
   lfo.start(now);
   osc.stop(now + 0.42);
@@ -574,12 +565,12 @@ function playSlowMoSound() {
 }
 
 function playMagnetSound() {
-  if (!audioCtx) return;
-  const now = audioCtx.currentTime;
+  if (!S.audioCtx) return;
+  const now = S.audioCtx.currentTime;
   const freqs = [1000, 1300, 1600, 1900];
   for (let i = 0; i < freqs.length; i++) {
-    const osc = audioCtx.createOscillator();
-    const g = audioCtx.createGain();
+    const osc = S.audioCtx.createOscillator();
+    const g = S.audioCtx.createGain();
     const start = now + i * 0.05;
     osc.type = 'triangle';
     osc.frequency.setValueAtTime(freqs[i], start);
@@ -587,18 +578,18 @@ function playMagnetSound() {
     g.gain.linearRampToValueAtTime(0.11, start + 0.02);
     g.gain.exponentialRampToValueAtTime(0.001, start + 0.14);
     osc.connect(g);
-    g.connect(masterGain);
+    g.connect(S.masterGain);
     osc.start(start);
     osc.stop(start + 0.15);
   }
 }
 
 function playPhaseBurstSound() {
-  if (!audioCtx) return;
-  const now = audioCtx.currentTime;
-  const osc = audioCtx.createOscillator();
-  const osc2 = audioCtx.createOscillator();
-  const g = audioCtx.createGain();
+  if (!S.audioCtx) return;
+  const now = S.audioCtx.currentTime;
+  const osc = S.audioCtx.createOscillator();
+  const osc2 = S.audioCtx.createOscillator();
+  const g = S.audioCtx.createGain();
   osc.type = 'sine';
   osc2.type = 'triangle';
   osc.frequency.setValueAtTime(380, now);
@@ -610,26 +601,26 @@ function playPhaseBurstSound() {
   g.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
   osc.connect(g);
   osc2.connect(g);
-  g.connect(masterGain);
+  g.connect(S.masterGain);
   osc.start(now); osc2.start(now);
   osc.stop(now + 0.44); osc2.stop(now + 0.44);
 }
 
 function playAchievementChime() {
-  if (!audioCtx) return;
-  const now = audioCtx.currentTime;
+  if (!S.audioCtx) return;
+  const now = S.audioCtx.currentTime;
   const notes = [880, 1320];
   for (let i = 0; i < notes.length; i++) {
     const start = now + i * 0.07;
-    const osc = audioCtx.createOscillator();
-    const gain = audioCtx.createGain();
+    const osc = S.audioCtx.createOscillator();
+    const gain = S.audioCtx.createGain();
     osc.type = 'square';
     osc.frequency.setValueAtTime(notes[i], start);
     gain.gain.setValueAtTime(0.001, start);
     gain.gain.linearRampToValueAtTime(0.05, start + 0.01);
     gain.gain.exponentialRampToValueAtTime(0.001, start + 0.06);
     osc.connect(gain);
-    gain.connect(masterGain);
+    gain.connect(S.masterGain);
     osc.start(start);
     osc.stop(start + 0.08);
   }
@@ -724,8 +715,8 @@ const BIOME_OBSTACLE_CONFIG = [
 ];
 
 function getBiomeObstacleInterval() {
-  const base = Math.max(0.8, 2.2 - Math.log2(1 + speed * 0.005));
-  switch (currentBiomeIndex) {
+  const base = Math.max(0.8, 2.2 - Math.log2(1 + S.speed * 0.005));
+  switch (S.currentBiomeIndex) {
     case 0: return base * 1.45;  // Deep Space: sparse
     case 1: return base * 0.72;  // Lava: dense bursts
     case 2: return base * 0.88;  // Electric Grid: slightly dense
@@ -736,7 +727,7 @@ function getBiomeObstacleInterval() {
 }
 
 function getBiomeLaserInterval() {
-  switch (currentBiomeIndex) {
+  switch (S.currentBiomeIndex) {
     case 0: return 9 + rng() * 4;     // Deep Space: very rare
     case 1: return 5 + rng() * 2.5;   // Lava: occasional
     case 2: return 3 + rng() * 2;     // Electric Grid: normal
@@ -747,7 +738,7 @@ function getBiomeLaserInterval() {
 }
 
 function getBiomeWellInterval() {
-  switch (currentBiomeIndex) {
+  switch (S.currentBiomeIndex) {
     case 0: return 2 + rng() * 1.5;  // Deep Space: frequent (signature)
     case 1: return 9 + rng() * 4;    // Lava: very rare
     case 2: return 7 + rng() * 3;    // Electric Grid: rare
@@ -840,7 +831,7 @@ function unlockAchievement(id) {
   }
   const def = ACHIEVEMENT_BY_ID.get(id);
   if (def) {
-    achievementToastQueue.push({ id, name: def.name, phase: 'enter', timer: 0 });
+    S.achievementToastQueue.push({ id, name: def.name, phase: 'enter', timer: 0 });
   }
   return true;
 }
@@ -981,8 +972,8 @@ function drawAchievementIcon(ach, x, y, size, unlocked) {
 }
 
 function drawAchievementToast() {
-  if (!activeAchievementToast) return;
-  const t = activeAchievementToast;
+  if (!S.activeAchievementToast) return;
+  const t = S.activeAchievementToast;
   const panelW = Math.min(360, canvas.width - 24);
   const panelH = 64;
   const x = (canvas.width - panelW) / 2;
@@ -1079,9 +1070,9 @@ function drawAchievementGallery() {
   ctx.font = 'bold 18px system-ui';
   ctx.textAlign = 'center';
   ctx.fillText('X', closeRect.x + closeRect.w / 2, closeRect.y + 23);
-  galleryCloseRect = closeRect;
+  S.galleryCloseRect = closeRect;
 
-  achievementTileRects = [];
+  S.achievementTileRects = [];
 
   for (let i = 0; i < ACHIEVEMENTS.length; i++) {
     const ach = ACHIEVEMENTS[i];
@@ -1090,7 +1081,7 @@ function drawAchievementGallery() {
     const tx = gridLeft + col * (tileW + gapX);
     const ty = gridTop + row * (tileH + gapY);
     const unlocked = isAchievementUnlocked(ach.id);
-    achievementTileRects.push({ x: tx, y: ty, w: tileW, h: tileH, id: ach.id });
+    S.achievementTileRects.push({ x: tx, y: ty, w: tileW, h: tileH, id: ach.id });
 
     ctx.save();
     ctx.globalAlpha = unlocked ? 1 : 0.35;
@@ -1124,8 +1115,8 @@ function drawAchievementGallery() {
   ctx.fillText('ESC or X to close', x + panelW / 2, y + panelH - 14);
 
   // Focus ring on the keyboard/gamepad-selected tile
-  if (!harnessMode && gallerySelectedIndex >= 0 && gallerySelectedIndex < achievementTileRects.length) {
-    const tr = achievementTileRects[gallerySelectedIndex];
+  if (!S.harnessMode && S.gallerySelectedIndex >= 0 && S.gallerySelectedIndex < S.achievementTileRects.length) {
+    const tr = S.achievementTileRects[S.gallerySelectedIndex];
     ctx.globalAlpha = 1;
     drawFocusRing(tr.x, tr.y, tr.w, tr.h);
   }
@@ -1134,22 +1125,22 @@ function drawAchievementGallery() {
 }
 
 function advanceAchievementToast(dt) {
-  if (!activeAchievementToast && achievementToastQueue.length > 0) {
-    activeAchievementToast = achievementToastQueue.shift();
-    activeAchievementToast.timer = 0;
-    activeAchievementToast.phase = 'enter';
+  if (!S.activeAchievementToast && S.achievementToastQueue.length > 0) {
+    S.activeAchievementToast = S.achievementToastQueue.shift();
+    S.activeAchievementToast.timer = 0;
+    S.activeAchievementToast.phase = 'enter';
     playAchievementChime();
   }
-  if (!activeAchievementToast) return;
-  activeAchievementToast.timer += dt;
-  if (activeAchievementToast.phase === 'enter' && activeAchievementToast.timer >= 0.25) {
-    activeAchievementToast.phase = 'hold';
-    activeAchievementToast.timer = 0;
-  } else if (activeAchievementToast.phase === 'hold' && activeAchievementToast.timer >= 2.5) {
-    activeAchievementToast.phase = 'exit';
-    activeAchievementToast.timer = 0;
-  } else if (activeAchievementToast.phase === 'exit' && activeAchievementToast.timer >= 0.4) {
-    activeAchievementToast = null;
+  if (!S.activeAchievementToast) return;
+  S.activeAchievementToast.timer += dt;
+  if (S.activeAchievementToast.phase === 'enter' && S.activeAchievementToast.timer >= 0.25) {
+    S.activeAchievementToast.phase = 'hold';
+    S.activeAchievementToast.timer = 0;
+  } else if (S.activeAchievementToast.phase === 'hold' && S.activeAchievementToast.timer >= 2.5) {
+    S.activeAchievementToast.phase = 'exit';
+    S.activeAchievementToast.timer = 0;
+  } else if (S.activeAchievementToast.phase === 'exit' && S.activeAchievementToast.timer >= 0.4) {
+    S.activeAchievementToast = null;
   }
 }
 
@@ -1208,11 +1199,11 @@ function mixBiomeConfigs(left, right, t) {
 }
 
 // --- Star Field ---
-let stars = [];
+
 function initStars() {
-  stars = [];
+  S.stars = [];
   for (let i = 0; i < 80; i++) {
-    stars.push({
+    S.stars.push({
       x: Math.random() * canvas.width,
       y: Math.random() * canvas.height,
       size: 0.5 + Math.random() * 1.5,
@@ -1249,121 +1240,59 @@ function initBgLayers() {
 initBgLayers();
 
 // --- State ---
-let state = 'loading';
-let score = 0;
-let displayScore = 0;
-let highScore = parseInt(localStorage.getItem('gravityDashHigh') || '0');
-let showNewHighBanner = false; // only true when a prior high existed and this run beat it
-let distance = 0;
-let scoreExtra = 0;
-let speed = BASE_SPEED;
-let paused = false;
-let playerX = 0;
-let playerY = 0;
-let playerVY = 0;
-let gravityDir = 1;
-let isFlipping = false;
-let flipTimer = 0;
-let rotation = 0;
-let graceTimer = 0;
 
-let obstacles = [];
-let powerUps = [];
-let particles = [];
-let trail = [];
-let scorePopups = [];
-let screenShake = 0;
-let runElapsed = 0;
-let flipCount = 0;
-let runHadAbsorb = false;
-let seenBiomes = new Set();
-let achievementToastQueue = [];
-let activeAchievementToast = null;
-let titleButtonRects = { play: null, achievements: null, daily: null };
-let achievementTileRects = [];
-let galleryCloseRect = null;
+
+
 // --- Menu keyboard/gamepad navigation state ---
 // Indices: 0=PLAY 1=DAILY 2=ACHIEVEMENTS on title screen
-let menuSelectedIndex = 0;
-let gallerySelectedIndex = 0;
-let menuNavSuppressFrames = 0;
+
 const _navKeyDown = new Set();
 const _menuNavCur  = { up: false, down: false, left: false, right: false, confirm: false, cancel: false };
 const _menuNavPrev = { up: false, down: false, left: false, right: false, confirm: false, cancel: false };
 // --- Polish-pass state ---
-let distanceMarkers = [];
-let nextMarkerDist = 100;
-let currentBiomeIndex = 0;
-let nextBiomeIndex = 1;
-let biomeBlend = 1;
-let biomeBand = -1;
-let dyingTimer = 0;
-let dyingZoom = 1;
-let deathPosX = 0, deathPosY = 0;
-let touchHintActive = false;
-let touchHintTimer = 0;
-let touchStartX = 0;
-let touchStartY = 0;
-let flashAlpha = 0;
-let flashColor = '#00ffcc';
-let obstacleTimer = 0;
-let shieldActive = false;
-let slowMoTimer = 0;
-let magnetActive = false;
-let magnetTimer = 0;
-let laserGates = [];
-let laserTimer = 0;
-let gravityWells = [];
-let wellTimer = 0;
-let scoreOrbs = [];
-let orbTimer = 0;
-let spikes = [];
-let phaseBurstTimer = 0;
+
 
 // Countdown
-let countdownValue = 0;
-let countdownTimer = 0;
-let countdownActive = false;
+
 
 // Touch feedback
-let touchRipples = [];
+
 
 // Loading
-let loadProgress = 0;
-let loadComplete = false;
+
 
 function updateBiomeTheme() {
   const biomeCount = BIOMES.length;
-  const band = Math.max(0, Math.floor(distance / BIOME_INTERVAL));
-  const bandOffset = distance - band * BIOME_INTERVAL;
+  const band = Math.max(0, Math.floor(S.distance / BIOME_INTERVAL));
+  const bandOffset = S.distance - band * BIOME_INTERVAL;
 
-  if (band !== biomeBand) {
-    biomeBand = band;
+  if (band !== S.biomeBand) {
+    S.biomeBand = band;
   }
 
   if (band === 0) {
-    currentBiomeIndex = 0;
-    nextBiomeIndex = 1 % biomeCount;
-    biomeBlend = 1;
-    return BIOMES[currentBiomeIndex];
+    S.currentBiomeIndex = 0;
+    S.nextBiomeIndex = 1 % biomeCount;
+    S.biomeBlend = 1;
+    return BIOMES[S.currentBiomeIndex];
   }
 
   const incoming = band % biomeCount;
   const outgoing = (incoming - 1 + biomeCount) % biomeCount;
   if (bandOffset < BIOME_BLEND_DISTANCE) {
-    currentBiomeIndex = outgoing;
-    nextBiomeIndex = incoming;
-    biomeBlend = bandOffset / BIOME_BLEND_DISTANCE;
+    S.currentBiomeIndex = outgoing;
+    S.nextBiomeIndex = incoming;
+    S.biomeBlend = bandOffset / BIOME_BLEND_DISTANCE;
   } else {
-    currentBiomeIndex = incoming;
-    nextBiomeIndex = (incoming + 1) % biomeCount;
-    biomeBlend = 1;
+    S.currentBiomeIndex = incoming;
+    S.nextBiomeIndex = (incoming + 1) % biomeCount;
+    S.biomeBlend = 1;
   }
 
-  if (biomeBlend >= 1) {
-    return BIOMES[currentBiomeIndex];
+  if (S.biomeBlend >= 1) {
+    return BIOMES[S.currentBiomeIndex];
   }
-  return mixBiomeConfigs(BIOMES[currentBiomeIndex], BIOMES[nextBiomeIndex], biomeBlend);
+  return mixBiomeConfigs(BIOMES[S.currentBiomeIndex], BIOMES[S.nextBiomeIndex], S.biomeBlend);
 }
 
 const __debugModule = (() => {
@@ -1417,7 +1346,7 @@ const __debugModule = (() => {
 
 // --- Score Popups ---
 function addScorePopup(x, y, text, color) {
-  scorePopups.push({
+  S.scorePopups.push({
     x, y,
     text,
     color,
@@ -1429,13 +1358,13 @@ function addScorePopup(x, y, text, color) {
 
 // --- Init/Load ---
 function simulateLoad() {
-  loadProgress += 0.02 + Math.random() * 0.03;
-  if (loadProgress >= 1) {
-    loadProgress = 1;
-    loadComplete = true;
-    state = 'title';
-    menuSelectedIndex = 0;
-    menuNavSuppressFrames = 2;
+  S.loadProgress += 0.02 + Math.random() * 0.03;
+  if (S.loadProgress >= 1) {
+    S.loadProgress = 1;
+    S.loadComplete = true;
+    S.state = 'title';
+    S.menuSelectedIndex = 0;
+    S.menuNavSuppressFrames = 2;
     cleanOldDailyScores();
     fetchLeaderboard();
   }
@@ -1446,140 +1375,140 @@ function startGame() {
   initAudio();
   startAmbient();
 
-  countdownActive = true;
-  countdownValue = 3;
-  countdownTimer = 1;
-  state = 'countdown';
+  S.countdownActive = true;
+  S.countdownValue = 3;
+  S.countdownTimer = 1;
+  S.state = 'countdown';
   pauseBtn.style.display = 'block';
   adOfferBtn.style.display = 'none';
   if (!localStorage.getItem('gd-played')) {
     localStorage.setItem('gd-played', '1');
-    touchHintActive = true; // timer fires when playing begins
+    S.touchHintActive = true; // timer fires when playing begins
   }
 }
 
 function resetGameState() {
-  score = 0;
-  showNewHighBanner = false;
-  displayScore = 0;
-  distance = 0;
-  scoreExtra = 0;
-  speed = BASE_SPEED;
-  playerX = canvas.width * 0.25;
-  playerY = canvas.height / 2;
-  playerVY = 0;
-  gravityDir = 1;
-  isFlipping = false;
-  flipTimer = 0;
-  rotation = 0;
-  graceTimer = 0;
-  obstacles = [];
-  powerUps = [];
-  particles = [];
-  trail = [];
-  scorePopups = [];
-  screenShake = 0;
-  flashAlpha = 0;
-  flashColor = '#00ffcc';
-  obstacleTimer = 0;
-  shieldActive = false;
-  slowMoTimer = 0;
-  magnetActive = false;
-  magnetTimer = 0;
-  laserGates = [];
-  laserTimer = 3;
-  gravityWells = [];
-  wellTimer = 4;
-  scoreOrbs = [];
-  orbTimer = 2;
-  spikes = [];
-  phaseBurstTimer = 0;
-  distanceMarkers = [];
-  nextMarkerDist = 100;
-  currentBiomeIndex = 0;
-  nextBiomeIndex = 1;
-  biomeBlend = 1;
-  biomeBand = -1;
-  dyingTimer = 0;
-  dyingZoom = 1;
-  touchHintActive = false;
-  touchHintTimer = 0;
-  paused = false;
-  lastAmbientFreq = null;
-  runElapsed = 0;
-  flipCount = 0;
-  runHadAbsorb = false;
-  seenBiomes = new Set();
-  achievementToastQueue = [];
-  activeAchievementToast = null;
+  S.score = 0;
+  S.showNewHighBanner = false;
+  S.displayScore = 0;
+  S.distance = 0;
+  S.scoreExtra = 0;
+  S.speed = BASE_SPEED;
+  S.playerX = canvas.width * 0.25;
+  S.playerY = canvas.height / 2;
+  S.playerVY = 0;
+  S.gravityDir = 1;
+  S.isFlipping = false;
+  S.flipTimer = 0;
+  S.rotation = 0;
+  S.graceTimer = 0;
+  S.obstacles = [];
+  S.powerUps = [];
+  S.particles = [];
+  S.trail = [];
+  S.scorePopups = [];
+  S.screenShake = 0;
+  S.flashAlpha = 0;
+  S.flashColor = '#00ffcc';
+  S.obstacleTimer = 0;
+  S.shieldActive = false;
+  S.slowMoTimer = 0;
+  S.magnetActive = false;
+  S.magnetTimer = 0;
+  S.laserGates = [];
+  S.laserTimer = 3;
+  S.gravityWells = [];
+  S.wellTimer = 4;
+  S.scoreOrbs = [];
+  S.orbTimer = 2;
+  S.spikes = [];
+  S.phaseBurstTimer = 0;
+  S.distanceMarkers = [];
+  S.nextMarkerDist = 100;
+  S.currentBiomeIndex = 0;
+  S.nextBiomeIndex = 1;
+  S.biomeBlend = 1;
+  S.biomeBand = -1;
+  S.dyingTimer = 0;
+  S.dyingZoom = 1;
+  S.touchHintActive = false;
+  S.touchHintTimer = 0;
+  S.paused = false;
+  S.lastAmbientFreq = null;
+  S.runElapsed = 0;
+  S.flipCount = 0;
+  S.runHadAbsorb = false;
+  S.seenBiomes = new Set();
+  S.achievementToastQueue = [];
+  S.activeAchievementToast = null;
   // Re-seed RNG at the top of every daily run so replays start from the same seed
-  if (dailyMode && dailySeed) {
-    _seededRng = makeMulberry32(dailySeed);
+  if (S.dailyMode && S.dailySeed) {
+    S._seededRng = makeMulberry32(S.dailySeed);
   }
 }
 
 function beginRunState() {
-  runElapsed = 0;
-  flipCount = 0;
-  runHadAbsorb = false;
-  seenBiomes = new Set([BIOMES[0].name]);
+  S.runElapsed = 0;
+  S.flipCount = 0;
+  S.runHadAbsorb = false;
+  S.seenBiomes = new Set([BIOMES[0].name]);
 }
 
 function trackBiomeSeen() {
-  const currentBiome = BIOMES[currentBiomeIndex];
-  if (currentBiome) seenBiomes.add(currentBiome.name);
-  const nextBiome = BIOMES[nextBiomeIndex];
-  if (biomeBlend < 1 && nextBiome) seenBiomes.add(nextBiome.name);
+  const currentBiome = BIOMES[S.currentBiomeIndex];
+  if (currentBiome) S.seenBiomes.add(currentBiome.name);
+  const nextBiome = BIOMES[S.nextBiomeIndex];
+  if (S.biomeBlend < 1 && nextBiome) S.seenBiomes.add(nextBiome.name);
 }
 
 function checkAchievementProgress() {
-  if (runElapsed >= 30) unlockAchievement('FIRST_FLIGHT');
-  if (speed / BASE_SPEED >= 3) unlockAchievement('SPEED_DEMON');
-  if (score >= 500 && flipCount < 20) unlockAchievement('CENTURION');
-  if (score >= 1000 && !runHadAbsorb) unlockAchievement('UNTOUCHABLE');
-  if (seenBiomes.size >= 5) unlockAchievement('BIOME_TRAVELER');
+  if (S.runElapsed >= 30) unlockAchievement('FIRST_FLIGHT');
+  if (S.speed / BASE_SPEED >= 3) unlockAchievement('SPEED_DEMON');
+  if (S.score >= 500 && S.flipCount < 20) unlockAchievement('CENTURION');
+  if (S.score >= 1000 && !S.runHadAbsorb) unlockAchievement('UNTOUCHABLE');
+  if (S.seenBiomes.size >= 5) unlockAchievement('BIOME_TRAVELER');
   if (getAchievementCounter('orbs') >= 50) unlockAchievement('ORB_HOARDER');
   if (getAchievementCounter('wells') >= 10) unlockAchievement('WELL_RUNNER');
   if (getAchievementCounter('shieldhits') >= 5) unlockAchievement('SHIELD_BREAKER');
 }
 
 function flipGravity() {
-  if (state !== 'playing' || paused) return;
-  flipCount++;
-  gravityDir *= -1;
-  isFlipping = true;
-  flipTimer = 0.3;
-  graceTimer = FLIP_GRACE_MS / 1000;
-  playerVY = gravityDir * -300;
+  if (S.state !== 'playing' || S.paused) return;
+  S.flipCount++;
+  S.gravityDir *= -1;
+  S.isFlipping = true;
+  S.flipTimer = 0.3;
+  S.graceTimer = FLIP_GRACE_MS / 1000;
+  S.playerVY = S.gravityDir * -300;
 
   playFlipSound();
   if (navigator.vibrate) navigator.vibrate(20);
-  if (touchHintActive) touchHintActive = false;
+  if (S.touchHintActive) S.touchHintActive = false;
 
   // Flip particles
-  const count = Math.min(12, MAX_PARTICLES - particles.length);
+  const count = Math.min(12, MAX_PARTICLES - S.particles.length);
   for (let i = 0; i < count; i++) {
-    particles.push({
-      x: playerX, y: playerY,
+    S.particles.push({
+      x: S.playerX, y: S.playerY,
       vx: (Math.random() - 0.5) * 5,
-      vy: -gravityDir * (2 + Math.random() * 5),
+      vy: -S.gravityDir * (2 + Math.random() * 5),
       life: 1, decay: 0.025 + Math.random() * 0.015,
       size: 2 + Math.random() * 3,
-      color: gravityDir > 0 ? '#00ffcc' : '#ff44ff',
+      color: S.gravityDir > 0 ? '#00ffcc' : '#ff44ff',
       type: 'spark',
     });
   }
 }
 
 function spawnObstacle() {
-  const spikeChance = BIOME_OBSTACLE_CONFIG[currentBiomeIndex]?.spikeChance ?? 0;
+  const spikeChance = BIOME_OBSTACLE_CONFIG[S.currentBiomeIndex]?.spikeChance ?? 0;
   if (rng() < spikeChance) {
     spawnSpike();
     return;
   }
   const gapSize = GAP_MIN + rng() * (GAP_MAX - GAP_MIN);
   // Progressive difficulty: gap narrows with log curve, not linear
-  const difficultyFactor = Math.log2(1 + (speed - BASE_SPEED) * 0.01);
+  const difficultyFactor = Math.log2(1 + (S.speed - BASE_SPEED) * 0.01);
   const adjustedGap = Math.max(95, gapSize - difficultyFactor * 20);
   const gapY = 80 + rng() * (canvas.height - 160 - adjustedGap);
 
@@ -1588,10 +1517,10 @@ function spawnObstacle() {
     gapY,
     gapH: adjustedGap,
     scored: false,
-    color: `hsl(${(distance * 0.5) % 360}, 60%, 50%)`,
-    glow: `hsl(${(distance * 0.5) % 360}, 70%, 60%)`,
+    color: `hsl(${(S.distance * 0.5) % 360}, 60%, 50%)`,
+    glow: `hsl(${(S.distance * 0.5) % 360}, 70%, 60%)`,
   };
-  obstacles.push(obstacle);
+  S.obstacles.push(obstacle);
   spawnPowerUp(obstacle);
 }
 
@@ -1606,7 +1535,7 @@ function spawnPowerUp(obstacle) {
   const y = availableHeight > 0
     ? obstacle.gapY + margin + rng() * availableHeight
     : obstacle.gapY + obstacle.gapH * 0.5;
-  powerUps.push({
+  S.powerUps.push({
     type,
     x: obstacle.x + OBSTACLE_WIDTH * 0.5,
     y,
@@ -1618,18 +1547,18 @@ function spawnPowerUp(obstacle) {
 }
 
 function getSpeedMultiplier() {
-  if (slowMoTimer > 0) {
+  if (S.slowMoTimer > 0) {
     return 0.6;
   }
   return 1;
 }
 
 function spawnShieldBreakParticles(x, y, color) {
-  const burstCount = Math.min(18, MAX_PARTICLES - particles.length);
+  const burstCount = Math.min(18, MAX_PARTICLES - S.particles.length);
   for (let i = 0; i < burstCount; i++) {
     const angle = (i / burstCount) * Math.PI * 2 + Math.random() * 0.4;
     const velocity = 2 + Math.random() * 5;
-    particles.push({
+    S.particles.push({
       x,
       y,
       vx: Math.cos(angle) * velocity,
@@ -1644,25 +1573,25 @@ function spawnShieldBreakParticles(x, y, color) {
 }
 
 function absorbHit(normalY) {
-  shieldActive = false;
-  runHadAbsorb = true;
+  S.shieldActive = false;
+  S.runHadAbsorb = true;
   incrementAchievementCounter('shieldhits');
-  graceTimer = 0.45;
-  gravityDir = normalY < 0 ? -1 : 1;
-  playerVY = normalY * 320;
-  isFlipping = true;
-  flipTimer = 0.18;
-  flashColor = '#66f7ff';
-  flashAlpha = 0.22;
-  screenShake = Math.max(screenShake, 0.55);
+  S.graceTimer = 0.45;
+  S.gravityDir = normalY < 0 ? -1 : 1;
+  S.playerVY = normalY * 320;
+  S.isFlipping = true;
+  S.flipTimer = 0.18;
+  S.flashColor = '#66f7ff';
+  S.flashAlpha = 0.22;
+  S.screenShake = Math.max(S.screenShake, 0.55);
   playShieldBreakSound();
-  spawnShieldBreakParticles(playerX, playerY, '#66f7ff');
-  addScorePopup(playerX, playerY - 24, 'SHIELD BREAK', '#66f7ff');
+  spawnShieldBreakParticles(S.playerX, S.playerY, '#66f7ff');
+  addScorePopup(S.playerX, S.playerY - 24, 'SHIELD BREAK', '#66f7ff');
 }
 
 function handlePlayerHit(normalY) {
-  if (phaseBurstTimer > 0) return false;
-  if (shieldActive) {
+  if (S.phaseBurstTimer > 0) return false;
+  if (S.shieldActive) {
     absorbHit(normalY);
     return false;
   }
@@ -1672,34 +1601,34 @@ function handlePlayerHit(normalY) {
 
 function collectPowerUp(powerUp) {
   if (powerUp.type === 'shield') {
-    shieldActive = true;
-    flashColor = '#66f7ff';
+    S.shieldActive = true;
+    S.flashColor = '#66f7ff';
     playShieldPickupSound();
     addScorePopup(powerUp.x, powerUp.y - 18, 'SHIELD', '#66f7ff');
   } else if (powerUp.type === 'slow') {
-    slowMoTimer = SLOW_MO_DURATION;
-    flashColor = '#cc88ff';
+    S.slowMoTimer = SLOW_MO_DURATION;
+    S.flashColor = '#cc88ff';
     playSlowMoSound();
     addScorePopup(powerUp.x, powerUp.y - 18, 'SLOW-MO!', '#cc88ff');
   } else if (powerUp.type === 'magnet') {
-    magnetActive = true;
-    magnetTimer = MAGNET_DURATION;
-    flashColor = '#ffee00';
+    S.magnetActive = true;
+    S.magnetTimer = MAGNET_DURATION;
+    S.flashColor = '#ffee00';
     playMagnetSound();
     addScorePopup(powerUp.x, powerUp.y - 18, 'MAGNET!', '#ffee00');
   } else if (powerUp.type === 'phase_burst') {
-    phaseBurstTimer = PHASE_BURST_DURATION;
-    flashColor = '#00ccff';
+    S.phaseBurstTimer = PHASE_BURST_DURATION;
+    S.flashColor = '#00ccff';
     playPhaseBurstSound();
     addScorePopup(powerUp.x, powerUp.y - 18, 'PHASE!', '#00ccff');
   }
 
   checkAchievementProgress();
-  flashAlpha = 0.22;
+  S.flashAlpha = 0.22;
   const burstColor = powerUp.type === 'shield' ? '#66f7ff' : powerUp.type === 'slow' ? '#cc88ff' : powerUp.type === 'phase_burst' ? '#00ccff' : '#ffee00';
-  const sparkCount = Math.min(10, MAX_PARTICLES - particles.length);
+  const sparkCount = Math.min(10, MAX_PARTICLES - S.particles.length);
   for (let i = 0; i < sparkCount; i++) {
-    particles.push({
+    S.particles.push({
       x: powerUp.x,
       y: powerUp.y,
       vx: (Math.random() - 0.5) * 5,
@@ -1714,7 +1643,7 @@ function collectPowerUp(powerUp) {
 }
 
 function drawPowerUp(powerUp) {
-  const bob = Math.sin(gameTime * 4 + powerUp.bobOffset) * 4;
+  const bob = Math.sin(S.gameTime * 4 + powerUp.bobOffset) * 4;
   const y = powerUp.y + bob;
   ctx.save();
   ctx.translate(powerUp.x, y);
@@ -1771,7 +1700,7 @@ function drawPowerUp(powerUp) {
       const wy = wi * s * 0.3;
       ctx.beginPath();
       ctx.moveTo(-s * 0.45, wy);
-      ctx.quadraticCurveTo(0, wy + Math.sin(gameTime * 7 + wi) * 4, s * 0.45, wy);
+      ctx.quadraticCurveTo(0, wy + Math.sin(S.gameTime * 7 + wi) * 4, s * 0.45, wy);
       ctx.stroke();
     }
     ctx.globalAlpha = 1;
@@ -1806,10 +1735,10 @@ function drawPowerUp(powerUp) {
 
 function spawnLaser() {
   const gapSize = GAP_MIN + rng() * (GAP_MAX - GAP_MIN);
-  const difficultyFactor = Math.log2(1 + (speed - BASE_SPEED) * 0.01);
+  const difficultyFactor = Math.log2(1 + (S.speed - BASE_SPEED) * 0.01);
   const adjustedGap = Math.max(110, gapSize - difficultyFactor * 15);
   const gapY = 80 + rng() * (canvas.height - 160 - adjustedGap);
-  laserGates.push({
+  S.laserGates.push({
     x: canvas.width + OBSTACLE_WIDTH,
     gapY,
     gapH: adjustedGap,
@@ -1822,7 +1751,7 @@ function spawnLaser() {
 }
 
 function spawnWell() {
-  gravityWells.push({
+  S.gravityWells.push({
     x: canvas.width + 80,
     y: 150 + rng() * (canvas.height - 300),
     radius: 70,
@@ -1838,7 +1767,7 @@ function spawnSpike() {
   const maxBobAmp = Math.min(canvas.height * 0.15, (canvas.height - 160) / 2 - 10);
   const bobAmp = minBobAmp + rng() * Math.max(0, maxBobAmp - minBobAmp);
   const centerY = (80 + bobAmp) + rng() * Math.max(0, canvas.height - 160 - bobAmp * 2);
-  spikes.push({
+  S.spikes.push({
     x: canvas.width + OBSTACLE_WIDTH,
     centerY,
     bobPhase: rng() * Math.PI * 2,
@@ -1849,32 +1778,32 @@ function spawnSpike() {
 }
 
 function addScoreOrb(x, y) {
-  scoreOrbs.push({ x, y });
+  S.scoreOrbs.push({ x, y });
 }
 
 function gameOver() {
-  if (harnessMode) { state = 'gameover'; return; }
-  deathPosX = playerX;
-  deathPosY = playerY;
-  dyingTimer = 0.35;
-  dyingZoom = 1;
-  state = 'dying';
-  paused = false;
-  touchHintActive = false;
+  if (S.harnessMode) { S.state = 'gameover'; return; }
+  S.deathPosX = S.playerX;
+  S.deathPosY = S.playerY;
+  S.dyingTimer = 0.35;
+  S.dyingZoom = 1;
+  S.state = 'dying';
+  S.paused = false;
+  S.touchHintActive = false;
   pauseBtn.style.display = 'none';
-  screenShake = 1;
+  S.screenShake = 1;
 
   playDeathSound();
   stopAmbient();
-  cgSdk?.game?.gameplayStop();
+  S.cgSdk?.game?.gameplayStop();
 
   // Death burst - varied particle types
-  const burstCount = Math.min(40, MAX_PARTICLES - particles.length);
+  const burstCount = Math.min(40, MAX_PARTICLES - S.particles.length);
   for (let i = 0; i < burstCount; i++) {
     const angle = (i / burstCount) * Math.PI * 2 + Math.random() * 0.3;
     const vel = 3 + Math.random() * 9;
-    particles.push({
-      x: playerX, y: playerY,
+    S.particles.push({
+      x: S.playerX, y: S.playerY,
       vx: Math.cos(angle) * vel,
       vy: Math.sin(angle) * vel,
       life: 1, decay: 0.01 + Math.random() * 0.01,
@@ -1887,160 +1816,160 @@ function gameOver() {
 }
 
 function finalizeGameOver() {
-  state = 'gameover';
-  menuNavSuppressFrames = 3; // prevent instant replay from the same key that caused death
-  if (harnessMode) return;
-  dyingZoom = 1;
+  S.state = 'gameover';
+  S.menuNavSuppressFrames = 3; // prevent instant replay from the same key that caused death
+  if (S.harnessMode) return;
+  S.dyingZoom = 1;
   const hadPriorHigh = localStorage.getItem('gravityDashHigh') !== null;
-  const isNewHigh = score > highScore;
-  showNewHighBanner = hadPriorHigh && isNewHigh; // first run sets silently; banner only on genuine improvement
+  const isNewHigh = S.score > S.highScore;
+  S.showNewHighBanner = hadPriorHigh && isNewHigh; // first run sets silently; banner only on genuine improvement
   if (isNewHigh) {
-    highScore = score;
-    localStorage.setItem('gravityDashHigh', String(highScore));
+    S.highScore = S.score;
+    localStorage.setItem('gravityDashHigh', String(S.highScore));
   }
-  if (isNewHigh && cgSdk?.game?.happytime) cgSdk.game.happytime();
+  if (isNewHigh && S.cgSdk?.game?.happytime) S.cgSdk.game.happytime();
 
-  if (dailyMode) {
+  if (S.dailyMode) {
     // Daily mode: no rewarded-ad shield, only post if it's a new personal best for the day
     adOfferBtn.style.display = 'none';
     const prevDailyScore = getDailyLocalScore();
-    if (prevDailyScore === null || score > prevDailyScore) {
-      setDailyLocalScore(score);
-      submitDailyScore(usernameInput.value.trim(), score);
+    if (prevDailyScore === null || S.score > prevDailyScore) {
+      setDailyLocalScore(S.score);
+      submitDailyScore(usernameInput.value.trim(), S.score);
     }
     fetchDailyLeaderboard();
   } else {
-    if (cgSdk) adOfferBtn.style.display = 'block';
-    submitScore(usernameInput.value.trim(), score);
+    if (S.cgSdk) adOfferBtn.style.display = 'block';
+    submitScore(usernameInput.value.trim(), S.score);
     fetchLeaderboard();
   }
 }
 
 function togglePause() {
-  if (state !== 'playing') return;
-  paused = !paused;
-  pauseBtn.innerHTML = paused ? '&#9654;' : '&#9646;&#9646;';
-  if (paused && ambientGain) {
-    ambientGain.gain.setTargetAtTime(0.02, audioCtx.currentTime, 0.2);
-  } else if (!paused && ambientGain) {
-    ambientGain.gain.setTargetAtTime(0.08, audioCtx.currentTime, 0.3);
+  if (S.state !== 'playing') return;
+  S.paused = !S.paused;
+  pauseBtn.innerHTML = S.paused ? '&#9654;' : '&#9646;&#9646;';
+  if (S.paused && S.ambientGain) {
+    S.ambientGain.gain.setTargetAtTime(0.02, S.audioCtx.currentTime, 0.2);
+  } else if (!S.paused && S.ambientGain) {
+    S.ambientGain.gain.setTargetAtTime(0.08, S.audioCtx.currentTime, 0.3);
   }
 }
 
 function openAchievementsGallery() {
-  state = 'achievements';
-  gallerySelectedIndex = 0;
-  menuNavSuppressFrames = 2; // prevent A-press that opened gallery from immediately activating close
-  paused = false;
+  S.state = 'achievements';
+  S.gallerySelectedIndex = 0;
+  S.menuNavSuppressFrames = 2; // prevent A-press that opened gallery from immediately activating close
+  S.paused = false;
   pauseBtn.style.display = 'none';
   adOfferBtn.style.display = 'none';
 }
 
 function closeAchievementsGallery() {
-  state = 'title';
-  menuSelectedIndex = 2; // restore cursor to ACHIEVEMENTS button
-  galleryCloseRect = null;
+  S.state = 'title';
+  S.menuSelectedIndex = 2; // restore cursor to ACHIEVEMENTS button
+  S.galleryCloseRect = null;
 }
 
 // --- Debug / QA Screens ---
 __debugModule.register('title', () => {
-  loadProgress = 1;
-  loadComplete = true;
-  state = 'title';
-  paused = false;
-  countdownActive = false;
+  S.loadProgress = 1;
+  S.loadComplete = true;
+  S.state = 'title';
+  S.paused = false;
+  S.countdownActive = false;
   pauseBtn.style.display = 'none';
   adOfferBtn.style.display = 'none';
   fetchLeaderboard();
 });
 
 __debugModule.register('countdown', () => {
-  loadProgress = 1;
-  loadComplete = true;
+  S.loadProgress = 1;
+  S.loadComplete = true;
   resetGameState();
-  countdownActive = true;
-  countdownValue = 3;
-  countdownTimer = 1;
-  state = 'countdown';
-  paused = false;
+  S.countdownActive = true;
+  S.countdownValue = 3;
+  S.countdownTimer = 1;
+  S.state = 'countdown';
+  S.paused = false;
   pauseBtn.style.display = 'block';
   adOfferBtn.style.display = 'none';
 });
 
 __debugModule.register('gameplay', (data = {}) => {
-  loadProgress = 1;
-  loadComplete = true;
+  S.loadProgress = 1;
+  S.loadComplete = true;
   resetGameState();
-  state = 'playing';
+  S.state = 'playing';
   beginRunState();
-  paused = false;
-  countdownActive = false;
+  S.paused = false;
+  S.countdownActive = false;
   pauseBtn.style.display = 'block';
   adOfferBtn.style.display = 'none';
-  score = data.score ?? 2200;
-  displayScore = score;
-  distance = data.distance ?? 4200;
-  scoreExtra = data.scoreExtra ?? 0;
-  speed = data.speed ?? (BASE_SPEED + 120);
-  gravityDir = 1;
-  playerX = data.playerX ?? canvas.width * 0.32;
-  playerY = data.playerY ?? canvas.height * 0.45;
-  playerVY = 0;
-  shieldActive = true;
-  slowMoTimer = data.slowMoTimer ?? 0.75;
-  magnetActive = true;
-  magnetTimer = data.magnetTimer ?? 1.6;
-  obstacles = [
+  S.score = data.score ?? 2200;
+  S.displayScore = S.score;
+  S.distance = data.distance ?? 4200;
+  S.scoreExtra = data.scoreExtra ?? 0;
+  S.speed = data.speed ?? (BASE_SPEED + 120);
+  S.gravityDir = 1;
+  S.playerX = data.playerX ?? canvas.width * 0.32;
+  S.playerY = data.playerY ?? canvas.height * 0.45;
+  S.playerVY = 0;
+  S.shieldActive = true;
+  S.slowMoTimer = data.slowMoTimer ?? 0.75;
+  S.magnetActive = true;
+  S.magnetTimer = data.magnetTimer ?? 1.6;
+  S.obstacles = [
     { x: canvas.width * 0.75, gapY: canvas.height * 0.18, gapH: 190, scored: false, color: '#00ffcc', glow: '#66f7ff' },
     { x: canvas.width * 1.15, gapY: canvas.height * 0.4, gapH: 170, scored: false, color: '#ff44ff', glow: '#cc88ff' },
   ];
-  powerUps = [
+  S.powerUps = [
     { type: 'shield', x: canvas.width * 0.95, y: canvas.height * 0.38, size: POWER_UP_SIZE, rotation: 0.2, spin: 1.4, bobOffset: 0 },
   ];
-  laserGates = [
+  S.laserGates = [
     { x: canvas.width * 1.35, gapY: canvas.height * 0.3, gapH: 160, beamY: canvas.height * 0.38, beamH: 8, phase: 'on', phaseTimer: 0.6, scored: false },
   ];
-  gravityWells = [
+  S.gravityWells = [
     { x: canvas.width * 1.5, y: canvas.height * 0.68, radius: 70, pullStrength: 200, particleTimer: 0 },
   ];
-  scoreOrbs = [
+  S.scoreOrbs = [
     { x: canvas.width * 0.82, y: canvas.height * 0.52 },
     { x: canvas.width * 1.02, y: canvas.height * 0.27 },
   ];
-  particles = [];
-  trail = [];
-  scorePopups = [];
-  flashAlpha = 0.08;
-  obstacleTimer = 0;
-  currentScore = score;
+  S.particles = [];
+  S.trail = [];
+  S.scorePopups = [];
+  S.flashAlpha = 0.08;
+  S.obstacleTimer = 0;
+  currentScore = S.score;
   checkAchievementProgress();
 });
 
 __debugModule.register('pause', () => {
-  loadProgress = 1;
-  loadComplete = true;
-  state = 'playing';
-  paused = true;
+  S.loadProgress = 1;
+  S.loadComplete = true;
+  S.state = 'playing';
+  S.paused = true;
   pauseBtn.style.display = 'block';
   adOfferBtn.style.display = 'none';
   pauseBtn.innerHTML = '&#9654;';
 });
 
 __debugModule.register('game-over', (data = {}) => {
-  loadProgress = 1;
-  loadComplete = true;
+  S.loadProgress = 1;
+  S.loadComplete = true;
   resetGameState();
-  score = data.score ?? 6480;
-  displayScore = score;
-  distance = data.distance ?? 9500;
-  state = 'gameover';
-  paused = false;
-  playerX = data.playerX ?? canvas.width * 0.42;
-  playerY = data.playerY ?? canvas.height * 0.62;
-  playerVY = 0;
-  gravityDir = 1;
-  shieldActive = false;
-  flashAlpha = 0.15;
+  S.score = data.score ?? 6480;
+  S.displayScore = S.score;
+  S.distance = data.distance ?? 9500;
+  S.state = 'gameover';
+  S.paused = false;
+  S.playerX = data.playerX ?? canvas.width * 0.42;
+  S.playerY = data.playerY ?? canvas.height * 0.62;
+  S.playerVY = 0;
+  S.gravityDir = 1;
+  S.shieldActive = false;
+  S.flashAlpha = 0.15;
   pauseBtn.style.display = 'none';
   adOfferBtn.style.display = 'block';
   gameOver();
@@ -2050,38 +1979,38 @@ __debugModule.init();
 // --- Input ---
 function handleInput(x = null, y = null, dy = null) {
   initAudio();
-  if (state === 'loading') return;
-  if (state === 'achievements') {
-    if (typeof x === 'number' && typeof y === 'number' && pointInRect(x, y, galleryCloseRect)) {
+  if (S.state === 'loading') return;
+  if (S.state === 'achievements') {
+    if (typeof x === 'number' && typeof y === 'number' && pointInRect(x, y, S.galleryCloseRect)) {
       closeAchievementsGallery();
     } else if (typeof x !== 'number' || typeof y !== 'number') {
       closeAchievementsGallery();
     }
     return;
   }
-  if (state === 'title') {
-    if (typeof x === 'number' && typeof y === 'number' && pointInRect(x, y, titleButtonRects.achievements)) {
+  if (S.state === 'title') {
+    if (typeof x === 'number' && typeof y === 'number' && pointInRect(x, y, S.titleButtonRects.achievements)) {
       openAchievementsGallery();
       return;
     }
-    if (typeof x === 'number' && typeof y === 'number' && pointInRect(x, y, titleButtonRects.daily)) {
+    if (typeof x === 'number' && typeof y === 'number' && pointInRect(x, y, S.titleButtonRects.daily)) {
       startDailyChallenge();
       return;
     }
-    dailyMode = false;
-    _seededRng = null;
+    S.dailyMode = false;
+    S._seededRng = null;
     startGame();
     return;
   }
-  if (state === 'playing' && paused) {
+  if (S.state === 'playing' && S.paused) {
     togglePause();
     return;
   }
-  if (state === 'playing') {
+  if (S.state === 'playing') {
     if (typeof dy === 'number') {
       if (Math.abs(dy) >= 40) {
-        if (dy < 0 && gravityDir > 0) flipGravity();
-        else if (dy > 0 && gravityDir < 0) flipGravity();
+        if (dy < 0 && S.gravityDir > 0) flipGravity();
+        else if (dy > 0 && S.gravityDir < 0) flipGravity();
       } else {
         flipGravity();
       }
@@ -2090,14 +2019,14 @@ function handleInput(x = null, y = null, dy = null) {
     }
     return;
   }
-  if (state === 'gameover') {
+  if (S.state === 'gameover') {
     adOfferBtn.style.display = 'none';
-    if (dailyMode) { startDailyChallenge(); } else { startGame(); }
+    if (S.dailyMode) { startDailyChallenge(); } else { startGame(); }
   }
 }
 
 function addTouchFeedback(x, y) {
-  touchRipples.push({ x, y, radius: 0, maxRadius: 60, life: 1 });
+  S.touchRipples.push({ x, y, radius: 0, maxRadius: 60, life: 1 });
 }
 
 window.addEventListener('keydown', (e) => {
@@ -2106,7 +2035,7 @@ window.addEventListener('keydown', (e) => {
   if (_nk) _navKeyDown.add(_nk);
 
   // Achievements Escape: prevent default and let updateMenuNav fire the close via _navKeyDown
-  if (state === 'achievements' && e.key === 'Escape') {
+  if (S.state === 'achievements' && e.key === 'Escape') {
     e.preventDefault();
     return;
   }
@@ -2118,7 +2047,7 @@ window.addEventListener('keydown', (e) => {
   if (e.key === ' ' || e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'w' || e.key === 's') {
     e.preventDefault();
     // Only pass through to gameplay flip-gravity; menu states are handled by updateMenuNav
-    if (state === 'playing') {
+    if (S.state === 'playing') {
       handleInput(e);
     }
   }
@@ -2138,15 +2067,15 @@ canvas.addEventListener('click', (e) => {
 // Updates menuSelectedIndex / gallerySelectedIndex when the pointer enters a button rect so that
 // a subsequent keyboard Enter activates whichever button the mouse is hovering over.
 canvas.addEventListener('mousemove', (e) => {
-  if (state === 'title') {
-    const { play: pr, daily: dr, achievements: ar } = titleButtonRects;
-    if (pointInRect(e.clientX, e.clientY, pr)) menuSelectedIndex = 0;
-    else if (pointInRect(e.clientX, e.clientY, dr)) menuSelectedIndex = 1;
-    else if (pointInRect(e.clientX, e.clientY, ar)) menuSelectedIndex = 2;
-  } else if (state === 'achievements') {
-    for (let i = 0; i < achievementTileRects.length; i++) {
-      if (pointInRect(e.clientX, e.clientY, achievementTileRects[i])) {
-        gallerySelectedIndex = i;
+  if (S.state === 'title') {
+    const { play: pr, daily: dr, achievements: ar } = S.titleButtonRects;
+    if (pointInRect(e.clientX, e.clientY, pr)) S.menuSelectedIndex = 0;
+    else if (pointInRect(e.clientX, e.clientY, dr)) S.menuSelectedIndex = 1;
+    else if (pointInRect(e.clientX, e.clientY, ar)) S.menuSelectedIndex = 2;
+  } else if (S.state === 'achievements') {
+    for (let i = 0; i < S.achievementTileRects.length; i++) {
+      if (pointInRect(e.clientX, e.clientY, S.achievementTileRects[i])) {
+        S.gallerySelectedIndex = i;
         break;
       }
     }
@@ -2157,13 +2086,13 @@ canvas.addEventListener('touchstart', (e) => {
   e.preventDefault();
   const touch = e.touches[0];
   if (touch) {
-    touchStartY = touch.clientY;
-    touchStartX = touch.clientX;
+    S.touchStartY = touch.clientY;
+    S.touchStartX = touch.clientX;
     addTouchFeedback(touch.clientX, touch.clientY);
   }
   initAudio();
-  if (state === 'loading') return;
-  if (state === 'playing' && paused) { togglePause(); return; }
+  if (S.state === 'loading') return;
+  if (S.state === 'playing' && S.paused) { togglePause(); return; }
   // playing (not paused): handled by touchend for tap vs swipe
 }, { passive: false });
 
@@ -2171,12 +2100,12 @@ canvas.addEventListener('touchend', (e) => {
   e.preventDefault();
   const touch = e.changedTouches[0];
   if (!touch) return;
-  if (state === 'title' || state === 'achievements' || state === 'gameover') {
+  if (S.state === 'title' || S.state === 'achievements' || S.state === 'gameover') {
     handleInput(touch.clientX, touch.clientY);
     return;
   }
-  if (state !== 'playing' || paused) return;
-  const dy = touch.clientY - touchStartY;
+  if (S.state !== 'playing' || S.paused) return;
+  const dy = touch.clientY - S.touchStartY;
   handleInput(touch.clientX, touch.clientY, dy);
 }, { passive: false });
 
@@ -2242,56 +2171,56 @@ function menuNavJustPressed(dir) {
 }
 
 function updateMenuNav() {
-  if (harnessMode) return;
+  if (S.harnessMode) return;
 
-  if (menuNavSuppressFrames > 0) {
-    menuNavSuppressFrames--;
+  if (S.menuNavSuppressFrames > 0) {
+    S.menuNavSuppressFrames--;
     return;
   }
 
-  if (state === 'title') {
+  if (S.state === 'title') {
     const count = 3; // PLAY=0, DAILY=1, ACHIEVEMENTS=2
     if (menuNavJustPressed('down')) {
-      menuSelectedIndex = (menuSelectedIndex + 1) % count;
+      S.menuSelectedIndex = (S.menuSelectedIndex + 1) % count;
     } else if (menuNavJustPressed('up')) {
-      menuSelectedIndex = (menuSelectedIndex - 1 + count) % count;
+      S.menuSelectedIndex = (S.menuSelectedIndex - 1 + count) % count;
     }
     if (menuNavJustPressed('confirm')) {
-      if (menuSelectedIndex === 0) { dailyMode = false; _seededRng = null; startGame(); }
-      else if (menuSelectedIndex === 1) { startDailyChallenge(); }
-      else if (menuSelectedIndex === 2) { openAchievementsGallery(); }
+      if (S.menuSelectedIndex === 0) { S.dailyMode = false; S._seededRng = null; startGame(); }
+      else if (S.menuSelectedIndex === 1) { startDailyChallenge(); }
+      else if (S.menuSelectedIndex === 2) { openAchievementsGallery(); }
     }
   }
 
-  if (state === 'achievements') {
+  if (S.state === 'achievements') {
     const cols = 2;
     const count = ACHIEVEMENTS.length;
     const rows = Math.ceil(count / cols);
-    const col = gallerySelectedIndex % cols;
-    const row = Math.floor(gallerySelectedIndex / cols);
+    const col = S.gallerySelectedIndex % cols;
+    const row = Math.floor(S.gallerySelectedIndex / cols);
 
     if (menuNavJustPressed('right')) {
-      gallerySelectedIndex = row * cols + (col + 1) % cols;
+      S.gallerySelectedIndex = row * cols + (col + 1) % cols;
     } else if (menuNavJustPressed('left')) {
-      gallerySelectedIndex = row * cols + (col - 1 + cols) % cols;
+      S.gallerySelectedIndex = row * cols + (col - 1 + cols) % cols;
     } else if (menuNavJustPressed('down')) {
       const nextRow = (row + 1) % rows;
       const nextIdx = nextRow * cols + col;
-      gallerySelectedIndex = nextIdx < count ? nextIdx : nextRow * cols;
+      S.gallerySelectedIndex = nextIdx < count ? nextIdx : nextRow * cols;
     } else if (menuNavJustPressed('up')) {
       const prevRow = (row - 1 + rows) % rows;
       const prevIdx = prevRow * cols + col;
-      gallerySelectedIndex = prevIdx < count ? prevIdx : prevRow * cols;
+      S.gallerySelectedIndex = prevIdx < count ? prevIdx : prevRow * cols;
     }
     if (menuNavJustPressed('cancel')) {
       closeAchievementsGallery();
     }
   }
 
-  if (state === 'gameover') {
+  if (S.state === 'gameover') {
     if (menuNavJustPressed('confirm')) {
       adOfferBtn.style.display = 'none';
-      if (dailyMode) { startDailyChallenge(); } else { startGame(); }
+      if (S.dailyMode) { startDailyChallenge(); } else { startGame(); }
     }
   }
 }
@@ -2313,37 +2242,36 @@ function drawFocusRing(x, y, w, h) {
 }
 
 // --- Loop ---
-let lastTime = 0;
-let gameTime = 0;
+
 
 function loop(timestamp) {
-  const dt = Math.min((timestamp - lastTime) / 1000, 0.05);
-  lastTime = timestamp;
-  gameTime += dt;
+  const dt = Math.min((timestamp - S.lastTime) / 1000, 0.05);
+  S.lastTime = timestamp;
+  S.gameTime += dt;
 
   // Username input visibility: shown on title and game-over, hidden during play
-  const _wantInput = (state === 'title' || state === 'gameover') ? 'block' : 'none';
+  const _wantInput = (S.state === 'title' || S.state === 'gameover') ? 'block' : 'none';
   if (usernameInput.style.display !== _wantInput) usernameInput.style.display = _wantInput;
 
   // Loading
-  if (state === 'loading') {
+  if (S.state === 'loading') {
     simulateLoad();
   }
 
   // Countdown
-  if (state === 'countdown') {
-    countdownTimer -= dt;
-    if (countdownTimer <= 0) {
-      countdownValue--;
-      if (countdownValue <= 0) {
-        countdownActive = false;
-        state = 'playing';
+  if (S.state === 'countdown') {
+    S.countdownTimer -= dt;
+    if (S.countdownTimer <= 0) {
+      S.countdownValue--;
+      if (S.countdownValue <= 0) {
+        S.countdownActive = false;
+        S.state = 'playing';
         beginRunState();
-        if (touchHintActive) touchHintTimer = 3;
+        if (S.touchHintActive) S.touchHintTimer = 3;
         startAmbient();
-        cgSdk?.game?.gameplayStart();
+        S.cgSdk?.game?.gameplayStart();
       } else {
-        countdownTimer = 1;
+        S.countdownTimer = 1;
       }
     }
   }
@@ -2352,96 +2280,96 @@ function loop(timestamp) {
   pollMenuInput();
   updateMenuNav();
 
-  playing: if (state === 'playing' && !paused && !harnessMode) {
-    runElapsed += dt;
-    if (slowMoTimer > 0) {
-      slowMoTimer = Math.max(0, slowMoTimer - dt);
+  playing: if (S.state === 'playing' && !S.paused && !S.harnessMode) {
+    S.runElapsed += dt;
+    if (S.slowMoTimer > 0) {
+      S.slowMoTimer = Math.max(0, S.slowMoTimer - dt);
     }
-    if (phaseBurstTimer > 0) {
-      phaseBurstTimer = Math.max(0, phaseBurstTimer - dt);
+    if (S.phaseBurstTimer > 0) {
+      S.phaseBurstTimer = Math.max(0, S.phaseBurstTimer - dt);
     }
-    if (magnetTimer > 0) {
-      magnetTimer = Math.max(0, magnetTimer - dt);
-      magnetActive = magnetTimer > 0;
+    if (S.magnetTimer > 0) {
+      S.magnetTimer = Math.max(0, S.magnetTimer - dt);
+      S.magnetActive = S.magnetTimer > 0;
     }
 
-    speed = BASE_SPEED + 50 * Math.log2(1 + distance * 0.08);
+    S.speed = BASE_SPEED + 50 * Math.log2(1 + S.distance * 0.08);
     const speedMultiplier = getSpeedMultiplier();
-    const activeSpeed = speed * speedMultiplier;
+    const activeSpeed = S.speed * speedMultiplier;
 
     // Physics
-    playerVY += GRAVITY * gravityDir * dt;
-    playerY += playerVY * dt;
+    S.playerVY += GRAVITY * S.gravityDir * dt;
+    S.playerY += S.playerVY * dt;
 
-    distance += activeSpeed * dt * 0.01;
-    score = Math.floor(distance) + scoreExtra;
+    S.distance += activeSpeed * dt * 0.01;
+    S.score = Math.floor(S.distance) + S.scoreExtra;
 
     // Distance markers
-    while (distance >= nextMarkerDist) {
-      distanceMarkers.push({ x: canvas.width + OBSTACLE_WIDTH, label: nextMarkerDist + 'm' });
-      nextMarkerDist += 100;
+    while (S.distance >= S.nextMarkerDist) {
+      S.distanceMarkers.push({ x: canvas.width + OBSTACLE_WIDTH, label: S.nextMarkerDist + 'm' });
+      S.nextMarkerDist += 100;
     }
-    for (const m of distanceMarkers) m.x -= activeSpeed * dt;
-    distanceMarkers = distanceMarkers.filter(m => m.x > -10);
+    for (const m of S.distanceMarkers) m.x -= activeSpeed * dt;
+    S.distanceMarkers = S.distanceMarkers.filter(m => m.x > -10);
 
     // Touch hint auto-dismiss timer
-    if (touchHintActive) {
-      touchHintTimer -= dt;
-      if (touchHintTimer <= 0) touchHintActive = false;
+    if (S.touchHintActive) {
+      S.touchHintTimer -= dt;
+      if (S.touchHintTimer <= 0) S.touchHintActive = false;
     }
 
     // Grace timer
-    if (graceTimer > 0) graceTimer -= dt;
+    if (S.graceTimer > 0) S.graceTimer -= dt;
 
     // Flip animation
-    if (isFlipping) {
-      flipTimer -= dt;
-      if (flipTimer <= 0) isFlipping = false;
+    if (S.isFlipping) {
+      S.flipTimer -= dt;
+      if (S.flipTimer <= 0) S.isFlipping = false;
     }
-    const targetRot = gravityDir > 0 ? 0 : Math.PI;
-    rotation += (targetRot - rotation) * 8 * dt;
+    const targetRot = S.gravityDir > 0 ? 0 : Math.PI;
+    S.rotation += (targetRot - S.rotation) * 8 * dt;
 
     // Ceiling/floor collision
-    if (playerY < PLAYER_SIZE) {
-      playerY = PLAYER_SIZE + 2;
+    if (S.playerY < PLAYER_SIZE) {
+      S.playerY = PLAYER_SIZE + 2;
       if (handlePlayerHit(1)) {
         break playing;
       }
     }
-    if (playerY > canvas.height - PLAYER_SIZE) {
-      playerY = canvas.height - PLAYER_SIZE - 2;
+    if (S.playerY > canvas.height - PLAYER_SIZE) {
+      S.playerY = canvas.height - PLAYER_SIZE - 2;
       if (handlePlayerHit(-1)) {
         break playing;
       }
     }
 
     // Spawn obstacles
-    obstacleTimer -= dt;
-    if (obstacleTimer <= 0) {
+    S.obstacleTimer -= dt;
+    if (S.obstacleTimer <= 0) {
       spawnObstacle();
-      obstacleTimer = getBiomeObstacleInterval();
+      S.obstacleTimer = getBiomeObstacleInterval();
     }
 
     // Move obstacles
-    for (const obs of obstacles) {
+    for (const obs of S.obstacles) {
       obs.x -= activeSpeed * dt;
     }
 
-    for (const powerUp of powerUps) {
+    for (const powerUp of S.powerUps) {
       powerUp.x -= activeSpeed * dt;
       powerUp.rotation += powerUp.spin * dt;
     }
 
     // Collision + scoring
-    for (const obs of obstacles) {
+    for (const obs of S.obstacles) {
       if (obs.x < -OBSTACLE_WIDTH * 2) continue;
 
       // Score when passing
-      if (!obs.scored && obs.x + OBSTACLE_WIDTH < playerX) {
+      if (!obs.scored && obs.x + OBSTACLE_WIDTH < S.playerX) {
         obs.scored = true;
-        scoreExtra += 10;
-        flashColor = '#00ffcc';
-        flashAlpha = 0.08;
+        S.scoreExtra += 10;
+        S.flashColor = '#00ffcc';
+        S.flashAlpha = 0.08;
 
         playScoreSound();
 
@@ -2449,9 +2377,9 @@ function loop(timestamp) {
         addScorePopup(obs.x + OBSTACLE_WIDTH / 2, obs.gapY + obs.gapH / 2, '+10', '#00ffcc');
 
         // Score particles
-        const sparkCount = Math.min(6, MAX_PARTICLES - particles.length);
+        const sparkCount = Math.min(6, MAX_PARTICLES - S.particles.length);
         for (let i = 0; i < sparkCount; i++) {
-          particles.push({
+          S.particles.push({
             x: obs.x + OBSTACLE_WIDTH / 2,
             y: obs.gapY + obs.gapH / 2,
             vx: (Math.random() - 0.5) * 6,
@@ -2465,9 +2393,9 @@ function loop(timestamp) {
       }
 
       // Collision check (skip during grace period)
-      if (graceTimer <= 0 && playerX + PLAYER_SIZE * 0.6 > obs.x && playerX - PLAYER_SIZE * 0.6 < obs.x + OBSTACLE_WIDTH) {
-        if (playerY - PLAYER_SIZE * 0.6 < obs.gapY || playerY + PLAYER_SIZE * 0.6 > obs.gapY + obs.gapH) {
-          const collisionNormal = playerY < obs.gapY ? 1 : -1;
+      if (S.graceTimer <= 0 && S.playerX + PLAYER_SIZE * 0.6 > obs.x && S.playerX - PLAYER_SIZE * 0.6 < obs.x + OBSTACLE_WIDTH) {
+        if (S.playerY - PLAYER_SIZE * 0.6 < obs.gapY || S.playerY + PLAYER_SIZE * 0.6 > obs.gapY + obs.gapH) {
+          const collisionNormal = S.playerY < obs.gapY ? 1 : -1;
           if (handlePlayerHit(collisionNormal)) {
             break playing;
           }
@@ -2475,27 +2403,27 @@ function loop(timestamp) {
       }
     }
 
-    for (let i = powerUps.length - 1; i >= 0; i--) {
-      const powerUp = powerUps[i];
-      const bobY = powerUp.y + Math.sin(gameTime * 4 + powerUp.bobOffset) * 4;
-      const dx = playerX - powerUp.x;
-      const dy = playerY - bobY;
+    for (let i = S.powerUps.length - 1; i >= 0; i--) {
+      const powerUp = S.powerUps[i];
+      const bobY = powerUp.y + Math.sin(S.gameTime * 4 + powerUp.bobOffset) * 4;
+      const dx = S.playerX - powerUp.x;
+      const dy = S.playerY - bobY;
       const pickupRadius = PLAYER_SIZE * 0.75 + powerUp.size;
       if (dx * dx + dy * dy <= pickupRadius * pickupRadius) {
         collectPowerUp(powerUp);
-        powerUps.splice(i, 1);
+        S.powerUps.splice(i, 1);
       }
     }
 
     // Remove off-screen obstacles
-    obstacles = obstacles.filter(o => o.x > -OBSTACLE_WIDTH * 2);
-    powerUps = powerUps.filter(p => p.x > -POWER_UP_SIZE * 3);
+    S.obstacles = S.obstacles.filter(o => o.x > -OBSTACLE_WIDTH * 2);
+    S.powerUps = S.powerUps.filter(p => p.x > -POWER_UP_SIZE * 3);
 
     // Shield particle trail (cyan sparks behind player)
-    if (shieldActive && particles.length < MAX_PARTICLES - 2) {
-      particles.push({
-        x: playerX + (Math.random() - 0.5) * PLAYER_SIZE,
-        y: playerY + (Math.random() - 0.5) * PLAYER_SIZE,
+    if (S.shieldActive && S.particles.length < MAX_PARTICLES - 2) {
+      S.particles.push({
+        x: S.playerX + (Math.random() - 0.5) * PLAYER_SIZE,
+        y: S.playerY + (Math.random() - 0.5) * PLAYER_SIZE,
         vx: (Math.random() - 0.5) * 1.5 - activeSpeed * 0.006,
         vy: (Math.random() - 0.5) * 1.5,
         life: 1, decay: 0.07,
@@ -2506,99 +2434,99 @@ function loop(timestamp) {
     }
 
     // Score orbs (fuel for magnet)
-    orbTimer -= dt;
-    if (orbTimer <= 0) {
+    S.orbTimer -= dt;
+    if (S.orbTimer <= 0) {
       addScoreOrb(canvas.width + 20, 80 + rng() * (canvas.height - 160));
-      orbTimer = 1.8 + rng() * 1.5;
+      S.orbTimer = 1.8 + rng() * 1.5;
     }
-    for (let i = scoreOrbs.length - 1; i >= 0; i--) {
-      const orb = scoreOrbs[i];
+    for (let i = S.scoreOrbs.length - 1; i >= 0; i--) {
+      const orb = S.scoreOrbs[i];
       orb.x -= activeSpeed * dt;
-      if (magnetActive) {
-        const odx = playerX - orb.x;
-        const ody = playerY - orb.y;
+      if (S.magnetActive) {
+        const odx = S.playerX - orb.x;
+        const ody = S.playerY - orb.y;
         const odist = Math.sqrt(odx * odx + ody * ody);
         if (odist < 120 && odist > 1) {
           orb.x += (odx / odist) * 220 * dt;
           orb.y += (ody / odist) * 220 * dt;
         }
       }
-      const odx = playerX - orb.x;
-      const ody = playerY - orb.y;
+      const odx = S.playerX - orb.x;
+      const ody = S.playerY - orb.y;
       if (odx * odx + ody * ody < (PLAYER_SIZE + 8) * (PLAYER_SIZE + 8)) {
-        scoreExtra += 3;
+        S.scoreExtra += 3;
         incrementAchievementCounter('orbs');
         playScoreSound();
         addScorePopup(orb.x, orb.y, '+3', '#ffee00');
-        scoreOrbs.splice(i, 1);
+        S.scoreOrbs.splice(i, 1);
         checkAchievementProgress();
         continue;
       }
-      if (orb.x < -20) { scoreOrbs.splice(i, 1); }
+      if (orb.x < -20) { S.scoreOrbs.splice(i, 1); }
     }
 
     // Laser gates (active from score 500+)
-    if (score >= 500) {
-      laserTimer -= dt;
-      if (laserTimer <= 0) {
+    if (S.score >= 500) {
+      S.laserTimer -= dt;
+      if (S.laserTimer <= 0) {
         spawnLaser();
-        laserTimer = getBiomeLaserInterval();
+        S.laserTimer = getBiomeLaserInterval();
       }
     }
-    for (let i = laserGates.length - 1; i >= 0; i--) {
-      const laser = laserGates[i];
+    for (let i = S.laserGates.length - 1; i >= 0; i--) {
+      const laser = S.laserGates[i];
       laser.x -= activeSpeed * dt;
       laser.phaseTimer -= dt;
       if (laser.phaseTimer <= 0) {
         laser.phase = laser.phase === 'on' ? 'off' : 'on';
         laser.phaseTimer = laser.phase === 'on' ? 1.5 : 1.0;
       }
-      if (laser.x < -OBSTACLE_WIDTH * 2) { laserGates.splice(i, 1); continue; }
-      if (!laser.scored && laser.x + OBSTACLE_WIDTH < playerX) {
+      if (laser.x < -OBSTACLE_WIDTH * 2) { S.laserGates.splice(i, 1); continue; }
+      if (!laser.scored && laser.x + OBSTACLE_WIDTH < S.playerX) {
         laser.scored = true;
-        scoreExtra += 10;
+        S.scoreExtra += 10;
         playScoreSound();
         addScorePopup(laser.x + OBSTACLE_WIDTH / 2, laser.beamY, '+10', '#ff8888');
       }
-      if (graceTimer <= 0 && playerX + PLAYER_SIZE * 0.6 > laser.x && playerX - PLAYER_SIZE * 0.6 < laser.x + OBSTACLE_WIDTH) {
-        const outsideGap = playerY - PLAYER_SIZE * 0.6 < laser.gapY || playerY + PLAYER_SIZE * 0.6 > laser.gapY + laser.gapH;
-        const hitBeam = laser.phase === 'on' && Math.abs(playerY - laser.beamY) < laser.beamH / 2 + PLAYER_SIZE * 0.5;
+      if (S.graceTimer <= 0 && S.playerX + PLAYER_SIZE * 0.6 > laser.x && S.playerX - PLAYER_SIZE * 0.6 < laser.x + OBSTACLE_WIDTH) {
+        const outsideGap = S.playerY - PLAYER_SIZE * 0.6 < laser.gapY || S.playerY + PLAYER_SIZE * 0.6 > laser.gapY + laser.gapH;
+        const hitBeam = laser.phase === 'on' && Math.abs(S.playerY - laser.beamY) < laser.beamH / 2 + PLAYER_SIZE * 0.5;
         if (outsideGap || hitBeam) {
-          const normal = (outsideGap && playerY < laser.gapY + laser.gapH / 2) || hitBeam ? 1 : -1;
+          const normal = (outsideGap && S.playerY < laser.gapY + laser.gapH / 2) || hitBeam ? 1 : -1;
           if (handlePlayerHit(normal)) { break playing; }
         }
       }
     }
 
     // Gravity wells (active from score 1000+)
-    if (score >= 1000) {
-      wellTimer -= dt;
-      if (wellTimer <= 0) {
+    if (S.score >= 1000) {
+      S.wellTimer -= dt;
+      if (S.wellTimer <= 0) {
         spawnWell();
-        wellTimer = getBiomeWellInterval();
+        S.wellTimer = getBiomeWellInterval();
       }
     }
-    for (let i = gravityWells.length - 1; i >= 0; i--) {
-      const well = gravityWells[i];
+    for (let i = S.gravityWells.length - 1; i >= 0; i--) {
+      const well = S.gravityWells[i];
       well.x -= activeSpeed * dt;
-      if (!well.counted && playerX > well.x + well.radius) {
+      if (!well.counted && S.playerX > well.x + well.radius) {
         well.counted = true;
         incrementAchievementCounter('wells');
       }
-      if (well.x < -150) { gravityWells.splice(i, 1); continue; }
-      const wdx = well.x - playerX;
-      const wdy = well.y - playerY;
+      if (well.x < -150) { S.gravityWells.splice(i, 1); continue; }
+      const wdx = well.x - S.playerX;
+      const wdy = well.y - S.playerY;
       const wdist = Math.sqrt(wdx * wdx + wdy * wdy);
       if (wdist < well.radius * 2.5 && wdist > 1) {
         const pull = well.pullStrength * Math.max(0, 1 - wdist / (well.radius * 2.5));
-        playerVY += (wdy / wdist) * pull * dt;
+        S.playerVY += (wdy / wdist) * pull * dt;
       }
       well.particleTimer -= dt;
-      if (well.particleTimer <= 0 && particles.length < MAX_PARTICLES - 2) {
+      if (well.particleTimer <= 0 && S.particles.length < MAX_PARTICLES - 2) {
         well.particleTimer = 0.06;
         const angle = Math.random() * Math.PI * 2;
         const r = well.radius * (0.5 + Math.random() * 0.5);
-        particles.push({
+        S.particles.push({
           x: well.x + Math.cos(angle) * r,
           y: well.y + Math.sin(angle) * r,
           vx: -Math.sin(angle) * 1.2,
@@ -2612,22 +2540,22 @@ function loop(timestamp) {
     }
 
     // Moving spikes
-    for (let i = spikes.length - 1; i >= 0; i--) {
-      const sp = spikes[i];
+    for (let i = S.spikes.length - 1; i >= 0; i--) {
+      const sp = S.spikes[i];
       sp.x -= activeSpeed * dt;
       sp.bobPhase += (Math.PI * 2 / sp.bobPeriod) * dt;
-      if (sp.x < -OBSTACLE_WIDTH * 2) { spikes.splice(i, 1); continue; }
+      if (sp.x < -OBSTACLE_WIDTH * 2) { S.spikes.splice(i, 1); continue; }
 
       const spY = sp.centerY + Math.sin(sp.bobPhase) * sp.bobAmp;
 
-      if (!sp.scored && sp.x + OBSTACLE_WIDTH < playerX) {
+      if (!sp.scored && sp.x + OBSTACLE_WIDTH < S.playerX) {
         sp.scored = true;
-        scoreExtra += 20;
+        S.scoreExtra += 20;
         playScoreSound();
         addScorePopup(sp.x + OBSTACLE_WIDTH / 2, spY, '+20', '#ffe44d');
-        const sparkCount = Math.min(6, MAX_PARTICLES - particles.length);
+        const sparkCount = Math.min(6, MAX_PARTICLES - S.particles.length);
         for (let j = 0; j < sparkCount; j++) {
-          particles.push({
+          S.particles.push({
             x: sp.x + OBSTACLE_WIDTH / 2, y: spY,
             vx: (Math.random() - 0.5) * 8, vy: (Math.random() - 0.5) * 8,
             life: 1, decay: 0.025, size: 2 + Math.random() * 3,
@@ -2636,9 +2564,9 @@ function loop(timestamp) {
         }
       }
 
-      if (graceTimer <= 0 && playerX + PLAYER_SIZE * 0.6 > sp.x && playerX - PLAYER_SIZE * 0.6 < sp.x + OBSTACLE_WIDTH) {
+      if (S.graceTimer <= 0 && S.playerX + PLAYER_SIZE * 0.6 > sp.x && S.playerX - PLAYER_SIZE * 0.6 < sp.x + OBSTACLE_WIDTH) {
         const spY2 = sp.centerY + Math.sin(sp.bobPhase) * sp.bobAmp;
-        const dy = playerY - spY2;
+        const dy = S.playerY - spY2;
         if (dy * dy < SPIKE_HITBOX_RADIUS * SPIKE_HITBOX_RADIUS) {
           if (handlePlayerHit(dy > 0 ? -1 : 1)) { break playing; }
         }
@@ -2646,81 +2574,81 @@ function loop(timestamp) {
     }
 
     // Trail
-    trail.push({ x: playerX, y: playerY, life: 1 });
-    if (trail.length > 30) trail.shift();
-    for (const t of trail) t.life -= dt * 3;
-    trail = trail.filter(t => t.life > 0);
+    S.trail.push({ x: S.playerX, y: S.playerY, life: 1 });
+    if (S.trail.length > 30) S.trail.shift();
+    for (const t of S.trail) t.life -= dt * 3;
+    S.trail = S.trail.filter(t => t.life > 0);
 
     checkAchievementProgress();
   }
 
   // Dying animation (slow-mo + zoom toward death position)
-  if (state === 'dying') {
-    dyingTimer -= dt;
-    dyingZoom += (1.22 - dyingZoom) * 5 * dt;
+  if (S.state === 'dying') {
+    S.dyingTimer -= dt;
+    S.dyingZoom += (1.22 - S.dyingZoom) * 5 * dt;
     const sf = 0.15;
-    for (const obs of obstacles) obs.x -= speed * sf * dt;
-    for (const lg of laserGates) lg.x -= speed * sf * dt;
-    for (const sc of scoreOrbs) sc.x -= speed * sf * dt;
-    for (const m of distanceMarkers) m.x -= speed * sf * dt;
-    for (const sp of spikes) sp.x -= speed * sf * dt;
-    if (dyingTimer <= 0) finalizeGameOver();
+    for (const obs of S.obstacles) obs.x -= S.speed * sf * dt;
+    for (const lg of S.laserGates) lg.x -= S.speed * sf * dt;
+    for (const sc of S.scoreOrbs) sc.x -= S.speed * sf * dt;
+    for (const m of S.distanceMarkers) m.x -= S.speed * sf * dt;
+    for (const sp of S.spikes) sp.x -= S.speed * sf * dt;
+    if (S.dyingTimer <= 0) finalizeGameOver();
   }
 
   // Smooth score counter
-  if (displayScore < score) {
-    displayScore += Math.max(1, Math.ceil((score - displayScore) * 0.15));
-    if (displayScore > score) displayScore = score;
+  if (S.displayScore < S.score) {
+    S.displayScore += Math.max(1, Math.ceil((S.score - S.displayScore) * 0.15));
+    if (S.displayScore > S.score) S.displayScore = S.score;
   }
 
   // Particles update
-  for (let i = particles.length - 1; i >= 0; i--) {
-    const p = particles[i];
+  for (let i = S.particles.length - 1; i >= 0; i--) {
+    const p = S.particles[i];
     p.x += p.vx;
     p.y += p.vy;
     if (p.gravity) p.vy += p.gravity;
     p.vx *= 0.98;
     p.vy *= 0.98;
     p.life -= p.decay;
-    if (p.life <= 0) { particles.splice(i, 1); }
+    if (p.life <= 0) { S.particles.splice(i, 1); }
   }
   // Hard cap
-  if (particles.length > MAX_PARTICLES) {
-    particles.splice(0, particles.length - MAX_PARTICLES);
+  if (S.particles.length > MAX_PARTICLES) {
+    S.particles.splice(0, S.particles.length - MAX_PARTICLES);
   }
 
   // Score popups update
-  for (let i = scorePopups.length - 1; i >= 0; i--) {
-    const p = scorePopups[i];
+  for (let i = S.scorePopups.length - 1; i >= 0; i--) {
+    const p = S.scorePopups[i];
     p.y += p.vy;
     p.life -= dt * 1.5;
     p.scale += (1 - p.scale) * 0.1;
-    if (p.life <= 0) scorePopups.splice(i, 1);
+    if (p.life <= 0) S.scorePopups.splice(i, 1);
   }
 
   // Touch ripples
-  for (let i = touchRipples.length - 1; i >= 0; i--) {
-    const r = touchRipples[i];
+  for (let i = S.touchRipples.length - 1; i >= 0; i--) {
+    const r = S.touchRipples[i];
     r.radius += 3;
     r.life -= dt * 3;
-    if (r.life <= 0) touchRipples.splice(i, 1);
+    if (r.life <= 0) S.touchRipples.splice(i, 1);
   }
 
   // Decay
-  if (screenShake > 0) { screenShake *= 0.88; if (screenShake < 0.01) screenShake = 0; }
-  if (flashAlpha > 0) { flashAlpha *= 0.9; if (flashAlpha < 0.01) flashAlpha = 0; }
+  if (S.screenShake > 0) { S.screenShake *= 0.88; if (S.screenShake < 0.01) S.screenShake = 0; }
+  if (S.flashAlpha > 0) { S.flashAlpha *= 0.9; if (S.flashAlpha < 0.01) S.flashAlpha = 0; }
 
   // Stars drift
-  for (const s of stars) {
-    s.x -= s.speed * (state === 'playing' && !paused ? (speed * getSpeedMultiplier()) / BASE_SPEED : 0.5);
+  for (const s of S.stars) {
+    s.x -= s.speed * (S.state === 'playing' && !S.paused ? (S.speed * getSpeedMultiplier()) / BASE_SPEED : 0.5);
     if (s.x < -5) { s.x = canvas.width + 5; s.y = Math.random() * canvas.height; }
   }
 
   // Parallax layers drift
-  if (state === 'playing' && !paused) {
+  if (S.state === 'playing' && !S.paused) {
     for (const layer of bgLayers) {
       for (const sh of layer.shapes) {
-        sh.x -= layer.speed * speed * getSpeedMultiplier() * dt;
+        sh.x -= layer.speed * S.speed * getSpeedMultiplier() * dt;
         if (sh.x + sh.w < 0) {
           sh.x = canvas.width + Math.random() * 200;
           sh.y = 50 + Math.random() * (canvas.height - 100);
@@ -2731,7 +2659,7 @@ function loop(timestamp) {
 
   const biomeTheme = updateBiomeTheme();
   updateAmbientForBiome(biomeTheme);
-  if (state === 'playing' || state === 'dying') {
+  if (S.state === 'playing' || S.state === 'dying') {
     trackBiomeSeen();
     checkAchievementProgress();
   }
@@ -2749,8 +2677,8 @@ function loop(timestamp) {
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
   // Stars
-  for (const s of stars) {
-    const twinkle = 0.5 + 0.5 * Math.sin(gameTime * s.twinkleSpeed + s.twinkleOffset);
+  for (const s of S.stars) {
+    const twinkle = 0.5 + 0.5 * Math.sin(S.gameTime * s.twinkleSpeed + s.twinkleOffset);
     ctx.globalAlpha = s.brightness * twinkle;
     ctx.fillStyle = '#ffffff';
     ctx.beginPath();
@@ -2768,13 +2696,13 @@ function loop(timestamp) {
   }
 
   // Slow-mo visual: purple tint + horizontal speed streaks
-  if (slowMoTimer > 0) {
+  if (S.slowMoTimer > 0) {
     ctx.fillStyle = 'rgba(50, 0, 80, 0.09)';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.lineWidth = 1;
     for (let j = 0; j < 12; j++) {
-      const lineY = (j * 57 + gameTime * 35) % canvas.height;
-      const lineAlpha = 0.07 + 0.06 * Math.sin(gameTime * 4 + j);
+      const lineY = (j * 57 + S.gameTime * 35) % canvas.height;
+      const lineAlpha = 0.07 + 0.06 * Math.sin(S.gameTime * 4 + j);
       ctx.strokeStyle = `rgba(200, 100, 255, ${lineAlpha})`;
       ctx.beginPath();
       ctx.moveTo(0, lineY);
@@ -2786,7 +2714,7 @@ function loop(timestamp) {
   // Subtle horizontal lines (speed perception)
   ctx.strokeStyle = 'rgba(40, 40, 80, 0.2)';
   ctx.lineWidth = 1;
-  const lineOffset = (distance * 10) % 40;
+  const lineOffset = (S.distance * 10) % 40;
   for (let x = -40 + lineOffset; x < canvas.width + 40; x += 40) {
     ctx.beginPath();
     ctx.moveTo(x, 0);
@@ -2795,8 +2723,8 @@ function loop(timestamp) {
   }
 
   // Speed vignette (ramps from 0 at base speed to 0.35 at high speed)
-  if (state === 'playing' || state === 'dying') {
-    const vigAlpha = Math.min(0.35, Math.max(0, (speed - BASE_SPEED) / 350));
+  if (S.state === 'playing' || S.state === 'dying') {
+    const vigAlpha = Math.min(0.35, Math.max(0, (S.speed - BASE_SPEED) / 350));
     if (vigAlpha > 0.005) {
       const vg = ctx.createRadialGradient(
         canvas.width / 2, canvas.height / 2, canvas.height * 0.28,
@@ -2810,27 +2738,27 @@ function loop(timestamp) {
   }
 
   ctx.save();
-  if (state === 'dying' && dyingZoom > 1) {
-    ctx.translate(deathPosX, deathPosY);
-    ctx.scale(dyingZoom, dyingZoom);
-    ctx.translate(-deathPosX, -deathPosY);
+  if (S.state === 'dying' && S.dyingZoom > 1) {
+    ctx.translate(S.deathPosX, S.deathPosY);
+    ctx.scale(S.dyingZoom, S.dyingZoom);
+    ctx.translate(-S.deathPosX, -S.deathPosY);
   }
-  if (screenShake > 0) {
-    ctx.translate((Math.random() - 0.5) * screenShake * 15, (Math.random() - 0.5) * screenShake * 15);
+  if (S.screenShake > 0) {
+    ctx.translate((Math.random() - 0.5) * S.screenShake * 15, (Math.random() - 0.5) * S.screenShake * 15);
   }
 
   // Ceiling/floor lines
-  const boundGlow = 0.1 + 0.05 * Math.sin(gameTime * 2);
+  const boundGlow = 0.1 + 0.05 * Math.sin(S.gameTime * 2);
   ctx.fillStyle = rgbStringToRgba(biomeTheme.accent, boundGlow);
   ctx.fillRect(0, 0, canvas.width, 3);
   ctx.fillRect(0, canvas.height - 3, canvas.width, 3);
 
   // Distance markers (full-height dashed lines scrolling with world)
-  if (distanceMarkers.length > 0) {
+  if (S.distanceMarkers.length > 0) {
     ctx.save();
     ctx.setLineDash([4, 6]);
     ctx.lineWidth = 1;
-    for (const m of distanceMarkers) {
+    for (const m of S.distanceMarkers) {
       const isMajor = parseInt(m.label) % 500 === 0;
       ctx.globalAlpha = 0.25;
       ctx.strokeStyle = isMajor ? biomeTheme.accent : rgbStringToRgba(biomeTheme.parallaxTint, 0.72);
@@ -2849,7 +2777,7 @@ function loop(timestamp) {
   }
 
   // Obstacles
-  for (const obs of obstacles) {
+  for (const obs of S.obstacles) {
     // Obstacles are driven by the active biome so blends stay visually coherent.
     const obstacleEdge = lerpColor(biomeTheme.obstacleColor, biomeTheme.accent, 0.35);
     // Top section
@@ -2883,12 +2811,12 @@ function loop(timestamp) {
     ctx.globalAlpha = 1;
   }
 
-  for (const powerUp of powerUps) {
+  for (const powerUp of S.powerUps) {
     drawPowerUp(powerUp);
   }
 
   // Laser gates
-  for (const laser of laserGates) {
+  for (const laser of S.laserGates) {
     ctx.shadowBlur = 0;
     ctx.fillStyle = '#4a1520';
     ctx.fillRect(laser.x, 0, OBSTACLE_WIDTH, laser.gapY);
@@ -2923,7 +2851,7 @@ function loop(timestamp) {
   }
 
   // Gravity wells
-  for (const well of gravityWells) {
+  for (const well of S.gravityWells) {
     const wellGrad = ctx.createRadialGradient(well.x, well.y, 0, well.x, well.y, well.radius * 2.5);
     wellGrad.addColorStop(0, 'rgba(180, 40, 255, 0.18)');
     wellGrad.addColorStop(0.5, 'rgba(100, 0, 200, 0.07)');
@@ -2932,7 +2860,7 @@ function loop(timestamp) {
     ctx.beginPath();
     ctx.arc(well.x, well.y, well.radius * 2.5, 0, Math.PI * 2);
     ctx.fill();
-    const wpulse = 0.6 + 0.4 * Math.sin(gameTime * 4);
+    const wpulse = 0.6 + 0.4 * Math.sin(S.gameTime * 4);
     ctx.shadowColor = '#cc44ff';
     ctx.shadowBlur = 22;
     ctx.strokeStyle = `rgba(180, 60, 255, ${wpulse})`;
@@ -2949,8 +2877,8 @@ function loop(timestamp) {
   }
 
   // Score orbs
-  for (const orb of scoreOrbs) {
-    const orbBob = Math.sin(gameTime * 3.5 + orb.x * 0.01) * 3;
+  for (const orb of S.scoreOrbs) {
+    const orbBob = Math.sin(S.gameTime * 3.5 + orb.x * 0.01) * 3;
     ctx.shadowColor = '#ffee00';
     ctx.shadowBlur = 12;
     ctx.fillStyle = '#ffee00';
@@ -2968,7 +2896,7 @@ function loop(timestamp) {
   }
 
   // Moving spikes
-  for (const sp of spikes) {
+  for (const sp of S.spikes) {
     const spY = sp.centerY + Math.sin(sp.bobPhase) * sp.bobAmp;
     ctx.save();
     ctx.translate(sp.x + OBSTACLE_WIDTH / 2, spY);
@@ -3000,14 +2928,14 @@ function loop(timestamp) {
   }
 
   // Trail
-  for (let i = 0; i < trail.length; i++) {
-    const t = trail[i];
-    if (phaseBurstTimer > 0) {
+  for (let i = 0; i < S.trail.length; i++) {
+    const t = S.trail[i];
+    if (S.phaseBurstTimer > 0) {
       ctx.globalAlpha = t.life * 0.55;
       ctx.fillStyle = '#00ccff';
       ctx.shadowColor = '#00ccff';
       ctx.shadowBlur = 6;
-      const gs = 3 + (i / trail.length) * 9;
+      const gs = 3 + (i / S.trail.length) * 9;
       ctx.beginPath();
       ctx.moveTo(t.x, t.y - gs); ctx.lineTo(t.x + gs * 0.65, t.y);
       ctx.lineTo(t.x, t.y + gs); ctx.lineTo(t.x - gs * 0.65, t.y);
@@ -3016,24 +2944,24 @@ function loop(timestamp) {
       ctx.shadowBlur = 0;
     } else {
       ctx.globalAlpha = t.life * 0.4;
-      ctx.fillStyle = gravityDir > 0 ? '#00ffcc' : '#ff44ff';
-      const s = 3 + (i / trail.length) * 3;
+      ctx.fillStyle = S.gravityDir > 0 ? '#00ffcc' : '#ff44ff';
+      const s = 3 + (i / S.trail.length) * 3;
       ctx.fillRect(t.x - s / 2, t.y - s / 2, s, s);
     }
   }
   ctx.globalAlpha = 1;
 
   // Player
-  if (state === 'playing' || state === 'countdown') {
+  if (S.state === 'playing' || S.state === 'countdown') {
     ctx.save();
-    ctx.translate(playerX, playerY);
-    ctx.rotate(rotation);
+    ctx.translate(S.playerX, S.playerY);
+    ctx.rotate(S.rotation);
 
-    const pColor = gravityDir > 0 ? '#00ffcc' : '#ff44ff';
+    const pColor = S.gravityDir > 0 ? '#00ffcc' : '#ff44ff';
 
     // Grace period visual - brief shield ring
-    if (graceTimer > 0) {
-      ctx.globalAlpha = Math.min(1, graceTimer / (FLIP_GRACE_MS / 1000)) * 0.5;
+    if (S.graceTimer > 0) {
+      ctx.globalAlpha = Math.min(1, S.graceTimer / (FLIP_GRACE_MS / 1000)) * 0.5;
       ctx.strokeStyle = pColor;
       ctx.lineWidth = 2;
       ctx.beginPath();
@@ -3041,7 +2969,7 @@ function loop(timestamp) {
       ctx.stroke();
       ctx.globalAlpha = 1;
     }
-    if (shieldActive) {
+    if (S.shieldActive) {
       ctx.strokeStyle = '#66f7ff';
       ctx.lineWidth = 2.5;
       ctx.shadowColor = '#66f7ff';
@@ -3054,11 +2982,11 @@ function loop(timestamp) {
 
     // Glow
     ctx.shadowColor = pColor;
-    ctx.shadowBlur = isFlipping ? 25 : 12;
+    ctx.shadowBlur = S.isFlipping ? 25 : 12;
 
     // Phase burst: semi-transparent pulsing body
-    if (phaseBurstTimer > 0) {
-      ctx.globalAlpha = 0.35 + 0.35 * Math.sin(gameTime * 18);
+    if (S.phaseBurstTimer > 0) {
+      ctx.globalAlpha = 0.35 + 0.35 * Math.sin(S.gameTime * 18);
     }
 
     // Body - diamond shape
@@ -3087,7 +3015,7 @@ function loop(timestamp) {
   }
 
   // Particles
-  for (const p of particles) {
+  for (const p of S.particles) {
     ctx.globalAlpha = p.life * 0.8;
     ctx.fillStyle = p.color;
     ctx.shadowColor = p.color;
@@ -3105,7 +3033,7 @@ function loop(timestamp) {
   ctx.globalAlpha = 1;
 
   // Score popups
-  for (const p of scorePopups) {
+  for (const p of S.scorePopups) {
     ctx.globalAlpha = Math.min(1, p.life * 2);
     ctx.fillStyle = p.color;
     ctx.font = `bold ${Math.floor(16 * p.scale)}px system-ui`;
@@ -3118,7 +3046,7 @@ function loop(timestamp) {
   ctx.globalAlpha = 1;
 
   // Touch ripples
-  for (const r of touchRipples) {
+  for (const r of S.touchRipples) {
     ctx.globalAlpha = r.life * 0.3;
     ctx.strokeStyle = '#00ffcc';
     ctx.lineWidth = 2;
@@ -3131,48 +3059,48 @@ function loop(timestamp) {
   ctx.restore();
 
   // Flash
-  if (flashAlpha > 0) {
-    const flashRgb = flashColor === '#cc88ff'
+  if (S.flashAlpha > 0) {
+    const flashRgb = S.flashColor === '#cc88ff'
       ? '200, 136, 255'
-      : flashColor === '#ffee00'
+      : S.flashColor === '#ffee00'
         ? '255, 238, 0'
-        : flashColor === '#66f7ff'
+        : S.flashColor === '#66f7ff'
           ? '102, 247, 255'
-          : flashColor === '#00ccff'
+          : S.flashColor === '#00ccff'
             ? '0, 204, 255'
             : '0, 255, 204';
-    ctx.fillStyle = `rgba(${flashRgb}, ${flashAlpha})`;
+    ctx.fillStyle = `rgba(${flashRgb}, ${S.flashAlpha})`;
     ctx.fillRect(0, 0, canvas.width, canvas.height);
   }
 
   // HUD
   ctx.textAlign = 'center';
 
-  if (state === 'playing' && !paused) {
+  if (S.state === 'playing' && !S.paused) {
     // Daily mode badge — top-center, above score
-    if (dailyMode) {
+    if (S.dailyMode) {
       ctx.fillStyle = '#ff9933';
       ctx.font = 'bold 11px system-ui';
       ctx.textAlign = 'center';
       ctx.shadowColor = '#ff9933';
       ctx.shadowBlur = 5;
-      ctx.fillText('DAILY \u00b7 ' + dailyDateLabel, canvas.width / 2, 16);
+      ctx.fillText('DAILY \u00b7 ' + S.dailyDateLabel, canvas.width / 2, 16);
       ctx.shadowBlur = 0;
     }
 
     // Score
     ctx.fillStyle = '#ffffff';
     ctx.font = 'bold 28px system-ui';
-    ctx.fillText(String(displayScore), canvas.width / 2, 45);
+    ctx.fillText(String(S.displayScore), canvas.width / 2, 45);
 
     // Gravity indicator
-    ctx.fillStyle = gravityDir > 0 ? '#00ffcc' : '#ff44ff';
+    ctx.fillStyle = S.gravityDir > 0 ? '#00ffcc' : '#ff44ff';
     ctx.font = '14px system-ui';
-    ctx.fillText(gravityDir > 0 ? '\u25BC GRAVITY DOWN' : '\u25B2 GRAVITY UP', canvas.width / 2, 70);
+    ctx.fillText(S.gravityDir > 0 ? '\u25BC GRAVITY DOWN' : '\u25B2 GRAVITY UP', canvas.width / 2, 70);
 
     const hudRight = canvas.width - 72;
     const hudTop = 24;
-    if (shieldActive) {
+    if (S.shieldActive) {
       ctx.save();
       ctx.translate(hudRight - 18, hudTop + 8);
       ctx.strokeStyle = '#66f7ff';
@@ -3184,29 +3112,29 @@ function loop(timestamp) {
       ctx.stroke();
       ctx.restore();
     }
-    if (slowMoTimer > 0) {
+    if (S.slowMoTimer > 0) {
       const barW = 90;
       const barH = 8;
       const barX = hudRight - barW;
-      const barY = shieldActive ? hudTop + 26 : hudTop + 4;
+      const barY = S.shieldActive ? hudTop + 26 : hudTop + 4;
       ctx.fillStyle = 'rgba(200, 136, 255, 0.18)';
       ctx.fillRect(barX, barY, barW, barH);
       ctx.fillStyle = '#cc88ff';
-      ctx.fillRect(barX, barY, barW * (slowMoTimer / SLOW_MO_DURATION), barH);
+      ctx.fillRect(barX, barY, barW * (S.slowMoTimer / SLOW_MO_DURATION), barH);
       ctx.strokeStyle = 'rgba(200, 136, 255, 0.5)';
       ctx.strokeRect(barX, barY, barW, barH);
     }
-    if (magnetActive) {
+    if (S.magnetActive) {
       const barW = 90;
       const barH = 8;
       const barX = hudRight - barW;
       let barY = hudTop + 4;
-      if (shieldActive) { barY += 22; }
-      if (slowMoTimer > 0) { barY += 22; }
+      if (S.shieldActive) { barY += 22; }
+      if (S.slowMoTimer > 0) { barY += 22; }
       ctx.fillStyle = 'rgba(255, 238, 0, 0.15)';
       ctx.fillRect(barX, barY, barW, barH);
       ctx.fillStyle = '#ffee00';
-      ctx.fillRect(barX, barY, barW * (magnetTimer / MAGNET_DURATION), barH);
+      ctx.fillRect(barX, barY, barW * (S.magnetTimer / MAGNET_DURATION), barH);
       ctx.strokeStyle = 'rgba(255, 238, 0, 0.4)';
       ctx.strokeRect(barX, barY, barW, barH);
       ctx.font = '10px system-ui';
@@ -3215,20 +3143,20 @@ function loop(timestamp) {
       ctx.fillText('MAGNET', barX - 4, barY + 7);
       ctx.textAlign = 'center';
     }
-    if (phaseBurstTimer > 0) {
+    if (S.phaseBurstTimer > 0) {
       const barW = 90;
       const barH = 8;
       const barX = hudRight - barW;
       let barY = hudTop + 4;
-      if (shieldActive) { barY += 22; }
-      if (slowMoTimer > 0) { barY += 22; }
-      if (magnetActive) { barY += 22; }
+      if (S.shieldActive) { barY += 22; }
+      if (S.slowMoTimer > 0) { barY += 22; }
+      if (S.magnetActive) { barY += 22; }
       ctx.fillStyle = 'rgba(0, 200, 255, 0.15)';
       ctx.fillRect(barX, barY, barW, barH);
       ctx.fillStyle = '#00ccff';
       ctx.shadowColor = '#00ccff';
       ctx.shadowBlur = 6;
-      ctx.fillRect(barX, barY, barW * (phaseBurstTimer / PHASE_BURST_DURATION), barH);
+      ctx.fillRect(barX, barY, barW * (S.phaseBurstTimer / PHASE_BURST_DURATION), barH);
       ctx.shadowBlur = 0;
       ctx.strokeStyle = 'rgba(0, 200, 255, 0.5)';
       ctx.strokeRect(barX, barY, barW, barH);
@@ -3240,10 +3168,10 @@ function loop(timestamp) {
     }
 
     // Best score
-    if (highScore > 0) {
+    if (S.highScore > 0) {
       ctx.fillStyle = 'rgba(150, 150, 180, 0.3)';
       ctx.font = '12px system-ui';
-      ctx.fillText(`BEST: ${highScore}`, canvas.width / 2, canvas.height - 15);
+      ctx.fillText(`BEST: ${S.highScore}`, canvas.width / 2, canvas.height - 15);
     }
 
     // Speedometer (bottom-left, small neon)
@@ -3252,14 +3180,14 @@ function loop(timestamp) {
     ctx.fillStyle = 'rgba(0,255,204,0.55)';
     ctx.shadowColor = '#00ffcc';
     ctx.shadowBlur = 4;
-    ctx.fillText('SPEED ' + (speed / BASE_SPEED).toFixed(1) + '\u00d7', 10, canvas.height - 10);
+    ctx.fillText('SPEED ' + (S.speed / BASE_SPEED).toFixed(1) + '\u00d7', 10, canvas.height - 10);
     ctx.shadowBlur = 0;
     ctx.textAlign = 'center';
   }
 
   // First-play touch hint
-  if (touchHintActive && state === 'playing' && touchHintTimer > 0) {
-    const hintFade = touchHintTimer > 0.5 ? 1 : Math.max(0, touchHintTimer / 0.5);
+  if (S.touchHintActive && S.state === 'playing' && S.touchHintTimer > 0) {
+    const hintFade = S.touchHintTimer > 0.5 ? 1 : Math.max(0, S.touchHintTimer / 0.5);
     const hcx = canvas.width / 2;
     const hcy = Math.floor(canvas.height * 0.72);
     ctx.globalAlpha = hintFade * 0.88;
@@ -3279,7 +3207,7 @@ function loop(timestamp) {
   }
 
   // Pause overlay
-  if (state === 'playing' && paused) {
+  if (S.state === 'playing' && S.paused) {
     ctx.fillStyle = 'rgba(10, 10, 26, 0.85)';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
@@ -3295,7 +3223,7 @@ function loop(timestamp) {
 
     ctx.fillStyle = '#668899';
     ctx.font = '16px system-ui';
-    ctx.fillText(`Score: ${displayScore}`, cx, cy + 20);
+    ctx.fillText(`Score: ${S.displayScore}`, cx, cy + 20);
 
     ctx.fillStyle = '#445566';
     ctx.font = '14px system-ui';
@@ -3306,19 +3234,19 @@ function loop(timestamp) {
   }
 
   // Countdown
-  if (state === 'countdown') {
+  if (S.state === 'countdown') {
     ctx.fillStyle = 'rgba(10, 10, 26, 0.6)';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
     const cx = canvas.width / 2;
     const cy = canvas.height / 2;
-    const scale = 1 + (1 - countdownTimer) * 0.5;
-    ctx.globalAlpha = countdownTimer;
+    const scale = 1 + (1 - S.countdownTimer) * 0.5;
+    ctx.globalAlpha = S.countdownTimer;
     ctx.fillStyle = '#00ffcc';
     ctx.font = `bold ${Math.floor(72 * scale)}px system-ui`;
     ctx.shadowColor = '#00ffcc';
     ctx.shadowBlur = 30;
-    ctx.fillText(String(countdownValue), cx, cy + 20);
+    ctx.fillText(String(S.countdownValue), cx, cy + 20);
     ctx.shadowBlur = 0;
     ctx.globalAlpha = 1;
 
@@ -3328,7 +3256,7 @@ function loop(timestamp) {
   }
 
   // Loading screen
-  if (state === 'loading') {
+  if (S.state === 'loading') {
     const cx = canvas.width / 2;
     const cy = canvas.height / 2;
 
@@ -3347,7 +3275,7 @@ function loop(timestamp) {
     ctx.fillStyle = 'rgba(0, 255, 204, 0.15)';
     ctx.fillRect(barX, barY, barW, barH);
     ctx.fillStyle = '#00ffcc';
-    ctx.fillRect(barX, barY, barW * loadProgress, barH);
+    ctx.fillRect(barX, barY, barW * S.loadProgress, barH);
 
     ctx.fillStyle = '#445566';
     ctx.font = '14px system-ui';
@@ -3355,18 +3283,18 @@ function loop(timestamp) {
   }
 
   // Title screen
-  if (state === 'title') {
+  if (S.state === 'title') {
     ctx.fillStyle = 'rgba(10, 10, 26, 0.8)';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
     const cx = canvas.width / 2;
     const cy = canvas.height / 2;
-    titleButtonRects = { play: null, achievements: null, daily: null };
+    S.titleButtonRects = { play: null, achievements: null, daily: null };
     const roomyTitle = canvas.height >= 560;
     const titleRows = roomyTitle ? 5 : 3;
 
     // Title with subtle bob
-    const titleBob = Math.sin(gameTime * 1.5) * 4;
+    const titleBob = Math.sin(S.gameTime * 1.5) * 4;
     ctx.fillStyle = '#00ffcc';
     ctx.font = 'bold 44px system-ui';
     ctx.shadowColor = '#00ffcc';
@@ -3405,8 +3333,8 @@ function loop(timestamp) {
 
     // PLAY button (index 0)
     const playRect = { x: cx - btnW / 2, y: playBtnY, w: btnW, h: btnH };
-    drawNeonButton(playRect.x, playRect.y, playRect.w, playRect.h, 'PLAY', menuSelectedIndex === 0 && !harnessMode);
-    if (menuSelectedIndex === 0 && !harnessMode) drawFocusRing(playRect.x, playRect.y, playRect.w, playRect.h);
+    drawNeonButton(playRect.x, playRect.y, playRect.w, playRect.h, 'PLAY', S.menuSelectedIndex === 0 && !S.harnessMode);
+    if (S.menuSelectedIndex === 0 && !S.harnessMode) drawFocusRing(playRect.x, playRect.y, playRect.w, playRect.h);
 
     // Daily challenge button (index 1)
     const todayScore = getDailyLocalScore();
@@ -3415,13 +3343,13 @@ function loop(timestamp) {
       : 'DAILY CHALLENGE';
     const dailyRect = { x: cx - btnW / 2, y: dailyBtnY, w: btnW, h: btnH };
     drawDailyButton(dailyRect.x, dailyRect.y, dailyRect.w, dailyRect.h, dailyLabel);
-    if (menuSelectedIndex === 1 && !harnessMode) drawFocusRing(dailyRect.x, dailyRect.y, dailyRect.w, dailyRect.h);
+    if (S.menuSelectedIndex === 1 && !S.harnessMode) drawFocusRing(dailyRect.x, dailyRect.y, dailyRect.w, dailyRect.h);
 
     // Score info line (roomy screens only)
     if (showScoreInfo) {
       const infoText = todayScore !== null
-        ? `Today: ${todayScore} \u00b7 Best ever: ${highScore > 0 ? highScore : '\u2014'}`
-        : (highScore > 0 ? `Best ever: ${highScore}` : null);
+        ? `Today: ${todayScore} \u00b7 Best ever: ${S.highScore > 0 ? S.highScore : '\u2014'}`
+        : (S.highScore > 0 ? `Best ever: ${S.highScore}` : null);
       if (infoText) {
         ctx.fillStyle = 'rgba(255,153,51,0.6)';
         ctx.font = '11px system-ui';
@@ -3433,27 +3361,27 @@ function loop(timestamp) {
     // Achievements button (index 2)
     const achRect = { x: cx - btnW / 2, y: achBtnY, w: btnW, h: btnH };
     drawNeonButton(achRect.x, achRect.y, achRect.w, achRect.h, 'ACHIEVEMENTS', false);
-    if (menuSelectedIndex === 2 && !harnessMode) drawFocusRing(achRect.x, achRect.y, achRect.w, achRect.h);
-    titleButtonRects = { play: playRect, achievements: achRect, daily: dailyRect };
+    if (S.menuSelectedIndex === 2 && !S.harnessMode) drawFocusRing(achRect.x, achRect.y, achRect.w, achRect.h);
+    S.titleButtonRects = { play: playRect, achievements: achRect, daily: dailyRect };
 
     // Top leaderboard panel
     drawLeaderboardPanel(cx, titleLbY, titleRows);
 
-    if (highScore > 0 && titleLbY + titlePanelH + 18 < canvas.height) {
+    if (S.highScore > 0 && titleLbY + titlePanelH + 18 < canvas.height) {
       ctx.fillStyle = '#334455';
       ctx.font = '14px system-ui';
       ctx.textAlign = 'center';
-      ctx.fillText(`Best: ${highScore}`, cx, titleLbY + titlePanelH + 18);
+      ctx.fillText(`Best: ${S.highScore}`, cx, titleLbY + titlePanelH + 18);
     }
   }
 
-  if (state === 'achievements') {
+  if (S.state === 'achievements') {
     ctx.fillStyle = 'rgba(10, 10, 26, 0.8)';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
     const cx = canvas.width / 2;
     const cy = canvas.height / 2;
-    const titleBob = Math.sin(gameTime * 1.5) * 4;
+    const titleBob = Math.sin(S.gameTime * 1.5) * 4;
     ctx.fillStyle = '#00ffcc';
     ctx.font = 'bold 44px system-ui';
     ctx.shadowColor = '#00ffcc';
@@ -3471,7 +3399,7 @@ function loop(timestamp) {
   }
 
   // Game Over screen
-  if (state === 'gameover') {
+  if (S.state === 'gameover') {
     ctx.fillStyle = 'rgba(10, 10, 26, 0.75)';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
@@ -3479,13 +3407,13 @@ function loop(timestamp) {
     const cy = canvas.height / 2;
 
     // Daily mode badge above GAME OVER
-    if (dailyMode) {
+    if (S.dailyMode) {
       ctx.fillStyle = '#ff9933';
       ctx.font = 'bold 13px system-ui';
       ctx.textAlign = 'center';
       ctx.shadowColor = '#ff9933';
       ctx.shadowBlur = 8;
-      ctx.fillText('DAILY CHALLENGE \u00b7 ' + dailyDateLabel, cx, cy - 62);
+      ctx.fillText('DAILY CHALLENGE \u00b7 ' + S.dailyDateLabel, cx, cy - 62);
       ctx.shadowBlur = 0;
     }
 
@@ -3493,14 +3421,14 @@ function loop(timestamp) {
     ctx.font = 'bold 40px system-ui';
     ctx.shadowColor = '#ff4455';
     ctx.shadowBlur = 15;
-    ctx.fillText('GAME OVER', cx, dailyMode ? cy - 36 : cy - 40);
+    ctx.fillText('GAME OVER', cx, S.dailyMode ? cy - 36 : cy - 40);
     ctx.shadowBlur = 0;
 
     ctx.fillStyle = '#ffffff';
     ctx.font = 'bold 28px system-ui';
-    ctx.fillText(`Score: ${displayScore}`, cx, cy + 10);
+    ctx.fillText(`Score: ${S.displayScore}`, cx, cy + 10);
 
-    if (showNewHighBanner && displayScore >= highScore) {
+    if (S.showNewHighBanner && S.displayScore >= S.highScore) {
       ctx.fillStyle = '#ffcc00';
       ctx.font = 'bold 18px system-ui';
       ctx.shadowColor = '#ffcc00';
@@ -3509,7 +3437,7 @@ function loop(timestamp) {
       ctx.shadowBlur = 0;
     }
 
-    if (dailyMode) {
+    if (S.dailyMode) {
       // No shields notice (replaces the ad offer button area)
       ctx.fillStyle = 'rgba(255,153,51,0.65)';
       ctx.font = '12px system-ui';
@@ -3521,14 +3449,14 @@ function loop(timestamp) {
     ctx.font = '14px system-ui';
     const pulse = 0.4 + Math.sin(Date.now() * 0.003) * 0.6;
     ctx.globalAlpha = pulse;
-    ctx.fillText('TAP TO PLAY AGAIN', cx, dailyMode ? cy + 95 : cy + 100);
+    ctx.fillText('TAP TO PLAY AGAIN', cx, S.dailyMode ? cy + 95 : cy + 100);
     ctx.globalAlpha = 1;
 
     // Leaderboard panel — daily or all-time
-    const goLbStartY = cy + (dailyMode ? 112 : 118);
+    const goLbStartY = cy + (S.dailyMode ? 112 : 118);
     const goAvailH = canvas.height - goLbStartY - 8;
     const goMaxRows = Math.max(3, Math.min(10, Math.floor((goAvailH - 42) / 20)));
-    if (dailyMode) {
+    if (S.dailyMode) {
       drawDailyLeaderboardPanel(cx, goLbStartY, goMaxRows);
     } else {
       drawLeaderboardPanel(cx, goLbStartY, goMaxRows);
@@ -3585,22 +3513,22 @@ function createHarness() {
   // --- State snapshot ---
   function _getState() {
     return {
-      tick: _harnessTickCount,
-      alive: state === 'playing',
-      score,
-      distance,
-      playerX,
-      playerY,
-      playerVY,
-      gravityDir,
-      obstacles: obstacles.map(o => ({ x: o.x, gapY: o.gapY, gapW: o.gapH, passed: o.scored })),
-      orbs: scoreOrbs.map(o => ({ x: o.x, y: o.y })),
-      powerups: powerUps.map(p => ({ x: p.x, y: p.y, type: p.type })),
-      shieldActive,
-      slowMoTime: slowMoTimer,
-      magnetTime: magnetTimer,
-      spikes: spikes.map(s => ({ x: s.x, bobPhase: s.bobPhase, scored: s.scored })),
-      phaseBurstTime: phaseBurstTimer,
+      tick: S._harnessTickCount,
+      alive: S.state === 'playing',
+      score: S.score,
+      distance: S.distance,
+      playerX: S.playerX,
+      playerY: S.playerY,
+      playerVY: S.playerVY,
+      gravityDir: S.gravityDir,
+      obstacles: S.obstacles.map(o => ({ x: o.x, gapY: o.gapY, gapW: o.gapH, passed: o.scored })),
+      orbs: S.scoreOrbs.map(o => ({ x: o.x, y: o.y })),
+      powerups: S.powerUps.map(p => ({ x: p.x, y: p.y, type: p.type })),
+      shieldActive: S.shieldActive,
+      slowMoTime: S.slowMoTimer,
+      magnetTime: S.magnetTimer,
+      spikes: S.spikes.map(s => ({ x: s.x, bobPhase: s.bobPhase, scored: s.scored })),
+      phaseBurstTime: S.phaseBurstTimer,
     };
   }
 
@@ -3612,14 +3540,14 @@ function createHarness() {
   // --- Reset ---
   function _resetHarness(seed) {
     const s = seed !== undefined ? seed : 42;
-    _harnessRng = makeMulberry32(s);
-    _harnessTickCount = 0;
-    gameTime = 0;
+    S._harnessRng = makeMulberry32(s);
+    S._harnessTickCount = 0;
+    S.gameTime = 0;
     canvas.width = HARNESS_W;
     canvas.height = HARNESS_H;
-    harnessMode = true;
+    S.harnessMode = true;
     resetGameState();
-    state = 'playing';
+    S.state = 'playing';
     beginRunState();
     _lastScore = 0;
     _aliveWentFalse = false;
@@ -3628,140 +3556,140 @@ function createHarness() {
 
   // --- Headless tick (physics only, no rendering) ---
   function _tickGameplay(dt, actionBit) {
-    if (state !== 'playing') return;
+    if (S.state !== 'playing') return;
 
     if (actionBit === 1) flipGravity();
-    if (state !== 'playing') return;
+    if (S.state !== 'playing') return;
 
-    runElapsed += dt;
-    if (slowMoTimer > 0) slowMoTimer = Math.max(0, slowMoTimer - dt);
-    if (phaseBurstTimer > 0) phaseBurstTimer = Math.max(0, phaseBurstTimer - dt);
-    if (magnetTimer > 0) { magnetTimer = Math.max(0, magnetTimer - dt); magnetActive = magnetTimer > 0; }
+    S.runElapsed += dt;
+    if (S.slowMoTimer > 0) S.slowMoTimer = Math.max(0, S.slowMoTimer - dt);
+    if (S.phaseBurstTimer > 0) S.phaseBurstTimer = Math.max(0, S.phaseBurstTimer - dt);
+    if (S.magnetTimer > 0) { S.magnetTimer = Math.max(0, S.magnetTimer - dt); S.magnetActive = S.magnetTimer > 0; }
 
-    speed = BASE_SPEED + 50 * Math.log2(1 + distance * 0.08);
+    S.speed = BASE_SPEED + 50 * Math.log2(1 + S.distance * 0.08);
     const spdMult = getSpeedMultiplier();
-    const aktSpd = speed * spdMult;
+    const aktSpd = S.speed * spdMult;
 
-    playerVY += GRAVITY * gravityDir * dt;
-    playerY += playerVY * dt;
-    distance += aktSpd * dt * 0.01;
-    score = Math.floor(distance) + scoreExtra;
+    S.playerVY += GRAVITY * S.gravityDir * dt;
+    S.playerY += S.playerVY * dt;
+    S.distance += aktSpd * dt * 0.01;
+    S.score = Math.floor(S.distance) + S.scoreExtra;
 
-    while (distance >= nextMarkerDist) nextMarkerDist += 100;
-    if (graceTimer > 0) graceTimer -= dt;
-    if (isFlipping) { flipTimer -= dt; if (flipTimer <= 0) isFlipping = false; }
+    while (S.distance >= S.nextMarkerDist) S.nextMarkerDist += 100;
+    if (S.graceTimer > 0) S.graceTimer -= dt;
+    if (S.isFlipping) { S.flipTimer -= dt; if (S.flipTimer <= 0) S.isFlipping = false; }
 
     // Ceiling / floor
-    if (playerY < PLAYER_SIZE) {
-      playerY = PLAYER_SIZE + 2;
+    if (S.playerY < PLAYER_SIZE) {
+      S.playerY = PLAYER_SIZE + 2;
       if (handlePlayerHit(1)) return;
     }
-    if (playerY > canvas.height - PLAYER_SIZE) {
-      playerY = canvas.height - PLAYER_SIZE - 2;
+    if (S.playerY > canvas.height - PLAYER_SIZE) {
+      S.playerY = canvas.height - PLAYER_SIZE - 2;
       if (handlePlayerHit(-1)) return;
     }
 
     // Spawn obstacles
-    obstacleTimer -= dt;
-    if (obstacleTimer <= 0) {
+    S.obstacleTimer -= dt;
+    if (S.obstacleTimer <= 0) {
       spawnObstacle();
-      obstacleTimer = getBiomeObstacleInterval();
+      S.obstacleTimer = getBiomeObstacleInterval();
     }
 
-    for (const obs of obstacles) obs.x -= aktSpd * dt;
-    for (const pu of powerUps) { pu.x -= aktSpd * dt; pu.rotation += pu.spin * dt; }
+    for (const obs of S.obstacles) obs.x -= aktSpd * dt;
+    for (const pu of S.powerUps) { pu.x -= aktSpd * dt; pu.rotation += pu.spin * dt; }
 
     // Obstacle collision + scoring
-    for (const obs of obstacles) {
+    for (const obs of S.obstacles) {
       if (obs.x < -OBSTACLE_WIDTH * 2) continue;
-      if (!obs.scored && obs.x + OBSTACLE_WIDTH < playerX) { obs.scored = true; scoreExtra += 10; }
-      if (graceTimer <= 0 && playerX + PLAYER_SIZE * 0.6 > obs.x && playerX - PLAYER_SIZE * 0.6 < obs.x + OBSTACLE_WIDTH) {
-        if (playerY - PLAYER_SIZE * 0.6 < obs.gapY || playerY + PLAYER_SIZE * 0.6 > obs.gapY + obs.gapH) {
-          if (handlePlayerHit(playerY < obs.gapY ? 1 : -1)) return;
+      if (!obs.scored && obs.x + OBSTACLE_WIDTH < S.playerX) { obs.scored = true; S.scoreExtra += 10; }
+      if (S.graceTimer <= 0 && S.playerX + PLAYER_SIZE * 0.6 > obs.x && S.playerX - PLAYER_SIZE * 0.6 < obs.x + OBSTACLE_WIDTH) {
+        if (S.playerY - PLAYER_SIZE * 0.6 < obs.gapY || S.playerY + PLAYER_SIZE * 0.6 > obs.gapY + obs.gapH) {
+          if (handlePlayerHit(S.playerY < obs.gapY ? 1 : -1)) return;
         }
       }
     }
 
     // Powerup collection (uses gameTime for bob — deterministic since gameTime is reset to 0)
-    for (let i = powerUps.length - 1; i >= 0; i--) {
-      const pu = powerUps[i];
-      const bobY = pu.y + Math.sin(gameTime * 4 + pu.bobOffset) * 4;
-      const dx = playerX - pu.x, dy2 = playerY - bobY;
+    for (let i = S.powerUps.length - 1; i >= 0; i--) {
+      const pu = S.powerUps[i];
+      const bobY = pu.y + Math.sin(S.gameTime * 4 + pu.bobOffset) * 4;
+      const dx = S.playerX - pu.x, dy2 = S.playerY - bobY;
       const pr = PLAYER_SIZE * 0.75 + pu.size;
-      if (dx * dx + dy2 * dy2 <= pr * pr) { collectPowerUp(pu); powerUps.splice(i, 1); }
+      if (dx * dx + dy2 * dy2 <= pr * pr) { collectPowerUp(pu); S.powerUps.splice(i, 1); }
     }
 
-    obstacles = obstacles.filter(o => o.x > -OBSTACLE_WIDTH * 2);
-    powerUps = powerUps.filter(p => p.x > -POWER_UP_SIZE * 3);
+    S.obstacles = S.obstacles.filter(o => o.x > -OBSTACLE_WIDTH * 2);
+    S.powerUps = S.powerUps.filter(p => p.x > -POWER_UP_SIZE * 3);
 
     // Score orbs
-    orbTimer -= dt;
-    if (orbTimer <= 0) {
+    S.orbTimer -= dt;
+    if (S.orbTimer <= 0) {
       addScoreOrb(canvas.width + 20, 80 + rng() * (canvas.height - 160));
-      orbTimer = 1.8 + rng() * 1.5;
+      S.orbTimer = 1.8 + rng() * 1.5;
     }
-    for (let i = scoreOrbs.length - 1; i >= 0; i--) {
-      const orb = scoreOrbs[i];
+    for (let i = S.scoreOrbs.length - 1; i >= 0; i--) {
+      const orb = S.scoreOrbs[i];
       orb.x -= aktSpd * dt;
-      if (magnetActive) {
-        const odx = playerX - orb.x, ody = playerY - orb.y;
+      if (S.magnetActive) {
+        const odx = S.playerX - orb.x, ody = S.playerY - orb.y;
         const od = Math.sqrt(odx * odx + ody * ody);
         if (od < 120 && od > 1) { orb.x += (odx / od) * 220 * dt; orb.y += (ody / od) * 220 * dt; }
       }
-      const odx = playerX - orb.x, ody = playerY - orb.y;
+      const odx = S.playerX - orb.x, ody = S.playerY - orb.y;
       if (odx * odx + ody * ody < (PLAYER_SIZE + 8) * (PLAYER_SIZE + 8)) {
-        scoreExtra += 3; scoreOrbs.splice(i, 1); continue;
+        S.scoreExtra += 3; S.scoreOrbs.splice(i, 1); continue;
       }
-      if (orb.x < -20) scoreOrbs.splice(i, 1);
+      if (orb.x < -20) S.scoreOrbs.splice(i, 1);
     }
 
     // Laser gates (active from score 500+)
-    if (score >= 500) {
-      laserTimer -= dt;
-      if (laserTimer <= 0) { spawnLaser(); laserTimer = getBiomeLaserInterval(); }
+    if (S.score >= 500) {
+      S.laserTimer -= dt;
+      if (S.laserTimer <= 0) { spawnLaser(); S.laserTimer = getBiomeLaserInterval(); }
     }
-    for (let i = laserGates.length - 1; i >= 0; i--) {
-      const laser = laserGates[i];
+    for (let i = S.laserGates.length - 1; i >= 0; i--) {
+      const laser = S.laserGates[i];
       laser.x -= aktSpd * dt;
       laser.phaseTimer -= dt;
       if (laser.phaseTimer <= 0) { laser.phase = laser.phase === 'on' ? 'off' : 'on'; laser.phaseTimer = laser.phase === 'on' ? 1.5 : 1.0; }
-      if (laser.x < -OBSTACLE_WIDTH * 2) { laserGates.splice(i, 1); continue; }
-      if (!laser.scored && laser.x + OBSTACLE_WIDTH < playerX) { laser.scored = true; scoreExtra += 10; }
-      if (graceTimer <= 0 && playerX + PLAYER_SIZE * 0.6 > laser.x && playerX - PLAYER_SIZE * 0.6 < laser.x + OBSTACLE_WIDTH) {
-        const outside = playerY - PLAYER_SIZE * 0.6 < laser.gapY || playerY + PLAYER_SIZE * 0.6 > laser.gapY + laser.gapH;
-        const hitBeam = laser.phase === 'on' && Math.abs(playerY - laser.beamY) < laser.beamH / 2 + PLAYER_SIZE * 0.5;
+      if (laser.x < -OBSTACLE_WIDTH * 2) { S.laserGates.splice(i, 1); continue; }
+      if (!laser.scored && laser.x + OBSTACLE_WIDTH < S.playerX) { laser.scored = true; S.scoreExtra += 10; }
+      if (S.graceTimer <= 0 && S.playerX + PLAYER_SIZE * 0.6 > laser.x && S.playerX - PLAYER_SIZE * 0.6 < laser.x + OBSTACLE_WIDTH) {
+        const outside = S.playerY - PLAYER_SIZE * 0.6 < laser.gapY || S.playerY + PLAYER_SIZE * 0.6 > laser.gapY + laser.gapH;
+        const hitBeam = laser.phase === 'on' && Math.abs(S.playerY - laser.beamY) < laser.beamH / 2 + PLAYER_SIZE * 0.5;
         if (outside || hitBeam) {
-          if (handlePlayerHit((outside && playerY < laser.gapY + laser.gapH / 2) || hitBeam ? 1 : -1)) return;
+          if (handlePlayerHit((outside && S.playerY < laser.gapY + laser.gapH / 2) || hitBeam ? 1 : -1)) return;
         }
       }
     }
 
     // Gravity wells (active from score 1000+)
-    if (score >= 1000) {
-      wellTimer -= dt;
-      if (wellTimer <= 0) { spawnWell(); wellTimer = getBiomeWellInterval(); }
+    if (S.score >= 1000) {
+      S.wellTimer -= dt;
+      if (S.wellTimer <= 0) { spawnWell(); S.wellTimer = getBiomeWellInterval(); }
     }
-    for (let i = gravityWells.length - 1; i >= 0; i--) {
-      const well = gravityWells[i];
+    for (let i = S.gravityWells.length - 1; i >= 0; i--) {
+      const well = S.gravityWells[i];
       well.x -= aktSpd * dt;
-      if (well.x < -150) { gravityWells.splice(i, 1); continue; }
-      const wdx = well.x - playerX, wdy = well.y - playerY;
+      if (well.x < -150) { S.gravityWells.splice(i, 1); continue; }
+      const wdx = well.x - S.playerX, wdy = well.y - S.playerY;
       const wd = Math.sqrt(wdx * wdx + wdy * wdy);
       if (wd < well.radius * 2.5 && wd > 1) {
-        playerVY += (wdy / wd) * well.pullStrength * Math.max(0, 1 - wd / (well.radius * 2.5)) * dt;
+        S.playerVY += (wdy / wd) * well.pullStrength * Math.max(0, 1 - wd / (well.radius * 2.5)) * dt;
       }
     }
 
     // Moving spikes (harness)
-    for (let i = spikes.length - 1; i >= 0; i--) {
-      const sp = spikes[i];
+    for (let i = S.spikes.length - 1; i >= 0; i--) {
+      const sp = S.spikes[i];
       sp.x -= aktSpd * dt;
       sp.bobPhase += (Math.PI * 2 / sp.bobPeriod) * dt;
-      if (sp.x < -OBSTACLE_WIDTH * 2) { spikes.splice(i, 1); continue; }
-      if (!sp.scored && sp.x + OBSTACLE_WIDTH < playerX) { sp.scored = true; scoreExtra += 20; }
-      if (graceTimer <= 0 && playerX + PLAYER_SIZE * 0.6 > sp.x && playerX - PLAYER_SIZE * 0.6 < sp.x + OBSTACLE_WIDTH) {
+      if (sp.x < -OBSTACLE_WIDTH * 2) { S.spikes.splice(i, 1); continue; }
+      if (!sp.scored && sp.x + OBSTACLE_WIDTH < S.playerX) { sp.scored = true; S.scoreExtra += 20; }
+      if (S.graceTimer <= 0 && S.playerX + PLAYER_SIZE * 0.6 > sp.x && S.playerX - PLAYER_SIZE * 0.6 < sp.x + OBSTACLE_WIDTH) {
         const spY = sp.centerY + Math.sin(sp.bobPhase) * sp.bobAmp;
-        const dy = playerY - spY;
+        const dy = S.playerY - spY;
         if (dy * dy < SPIKE_HITBOX_RADIUS * SPIKE_HITBOX_RADIUS) {
           if (handlePlayerHit(dy > 0 ? -1 : 1)) return;
         }
@@ -3773,12 +3701,12 @@ function createHarness() {
   function _stepN(n, action) {
     const actionFn = typeof action === 'function' ? action : (_t) => (typeof action === 'number' ? action : 0);
     for (let i = 0; i < n; i++) {
-      const a = actionFn(_harnessTickCount);
+      const a = actionFn(S._harnessTickCount);
       _tickGameplay(FIXED_DT, a ? 1 : 0);
-      gameTime += FIXED_DT;
-      _harnessTickCount++;
-      if (state !== 'playing') _aliveWentFalse = true;
-      if (score > _lastScore) _lastScore = score;
+      S.gameTime += FIXED_DT;
+      S._harnessTickCount++;
+      if (S.state !== 'playing') _aliveWentFalse = true;
+      if (S.score > _lastScore) _lastScore = S.score;
     }
     return _getState();
   }
@@ -3861,12 +3789,12 @@ function createHarness() {
 
 // Boot wiring — runs after all game functions are defined
 if (new URLSearchParams(location.search).get('_harness') === '1') {
-  harnessMode = true;
-  _harnessRng = makeMulberry32(42);
+  S.harnessMode = true;
+  S._harnessRng = makeMulberry32(42);
   // Skip the loading screen so the harness controls state from the start
-  loadProgress = 1;
-  loadComplete = true;
-  state = 'title';
+  S.loadProgress = 1;
+  S.loadComplete = true;
+  S.state = 'title';
   window.__harness = createHarness();
   window.__harnessReady = true;
   console.log('[harness] ready, scripts:', window.__harness.listScripts().join(', '));
